@@ -38,6 +38,12 @@ set_target_properties(netplay-online PROPERTIES
 	POSITION_INDEPENDENT_CODE ON)
 target_include_directories(netplay-online PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(netplay-online PUBLIC ${NETPLAY_ONLINE_QT}::Core ${NETPLAY_ONLINE_QT}::Network)
+# the search for opponents by region
+if(NOT TARGET netplay-servers)
+	set(NETPLAY_SERVERS_QT ${NETPLAY_ONLINE_QT})
+	add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../netplay-servers ${CMAKE_CURRENT_BINARY_DIR}/netplay-servers)
+endif()
+target_link_libraries(netplay-online PUBLIC netplay-servers)
 if(WIN32)
 	target_link_libraries(netplay-online PUBLIC ws2_32)
 endif()

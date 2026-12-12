@@ -5,6 +5,8 @@
 #include "ConnectInfo.h"
 #include "NakamaClient.h"
 
+#include <MatchSearch.h>
+
 #include <QObject>
 #include <QTimer>
 
@@ -44,6 +46,8 @@ public:
 		int players = 2;
 		QStringList stunServers;
 		int port = 0;
+		QString region;            // the player's region (netplay-servers' Regions), or empty
+		bool openSearch = false;   // look worldwide from the start
 	};
 
 	explicit MatchSession(QObject* parent = nullptr);
@@ -75,6 +79,8 @@ public:
 signals:
 	void stateChanged(NetplayOnline::MatchSession::State);
 	void linking();   // links() exists: the netplay thread can start it
+	/* Whom the matchmaker looks for now: "players in Europe", then "players worldwide". */
+	void searching(const QString& whom);
 	void playersChanged();
 	void chatReceived(const QString& name, const QString& text);
 	void playerLeft(int player);
@@ -85,6 +91,8 @@ private:
 	void fail(const QString&);
 	void onMatchJoined(const QString& matchId);
 	void onMatchData(qint64 op, const QByteArray& data, const Presence& sender);
+	void startSearch();
+	void sayHello();
 	void relaySignals();
 	int playerIndex(const QString& userId) const;
 
@@ -97,6 +105,9 @@ private:
 	QStringList m_stun;
 	int m_port = 0;
 	int m_wantedPlayers = 2;
+	QString m_region;
+	bool m_openSearch = false;
+	NetplayServers::MatchSearch m_search;
 	QList<MatchPlayer> m_players;
 	int m_self = -1;
 	QString m_pendingMatchId;

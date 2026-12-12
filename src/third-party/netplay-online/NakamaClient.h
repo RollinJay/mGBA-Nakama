@@ -94,6 +94,7 @@ public:
 
 	void matchmake(const QString& query, int minCount, int maxCount, const QVariantMap& stringProperties,
 	               const QVariantMap& numericProperties);
+	/* Takes the last ticket back, also when the server's answer to it is not here yet. */
 	void cancelMatchmaking();
 	QString matchmakerTicket() const { return m_ticket; }
 
@@ -138,6 +139,7 @@ private:
 	void request(const QByteArray& verb, const QString& path, const QByteArray& body, bool basicAuth, HttpCallback);
 	void signInAttempt(const QString& name, int attempt);
 	void renameAttempt(const QString& name, int attempt);
+	void removeTicket(const QString& ticket);
 	void send(const QString& field, const QJsonObject& payload, const QString& cid = QString());
 
 	ServerConfig m_server;
@@ -146,6 +148,7 @@ private:
 	WebSocket* m_socket = nullptr;
 	QString m_deviceId;
 	QString m_ticket;
+	QString m_ticketCid;   // the message that asked for the ticket that is wanted
 	QString m_matchId;
 	int m_cid = 0;
 	QHash<QString, qint64> m_pings;

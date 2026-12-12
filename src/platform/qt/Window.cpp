@@ -294,7 +294,11 @@ void Window::netplayFromEnvironment() {
 	// a launcher started this mGBA for one match: only the match shows, and mGBA quits with it
 	NetplayWindow* netplay = new NetplayWindow(m_config, &m_inputController, &m_log, this);
 	hide();
-	connect(netplay, &NetplayWindow::closed, this, &QWidget::close);
+	connect(netplay, &NetplayWindow::closed, this, [this]() {
+		close();
+		// Qt does not count the closing of a window that never showed as the last one's
+		QTimer::singleShot(0, qApp, &QCoreApplication::quit);
+	});
 	netplay->startFromLauncher(info);
 }
 #endif
@@ -1792,6 +1796,14 @@ void Window::setupMenu(QMenuBar* menubar) {
 	m_actions.addAction(tr("&Netplay..."), "netplay", [this]() {
 		NetplayWindow* netplay = new NetplayWindow(m_config, &m_inputController, &m_log, this);
 		netplay->show();
+	}, "tools");
+	m_actions.addAction(tr("Play with &friends..."), "netplayFriends", [this]() {
+		NetplayWindow* netplay = new NetplayWindow(m_config, &m_inputController, &m_log, this);
+		netplay->show();
+		netplay->playWithFriends();
+	}, "tools");
+	m_actions.addAction(tr("&Host a netplay server..."), "netplayHost", [this]() {
+		NetplayWindow::hostServer(m_config, this);
 	}, "tools");
 #endif
 

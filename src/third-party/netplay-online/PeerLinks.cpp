@@ -171,13 +171,40 @@ PeerLinks::~PeerLinks() {
 }
 
 bool PeerLinks::start(quint16 port, const QStringList& stunServers, QString* error) {
-	if (!m_socket.open(port, error)) {
+	QString room;
+	for (const QString& server : stunServers) {
+		if (server.trimmed().startsWith(QLatin1String("room:"))) {
+			room = server.trimmed();
+		}
+	}
+	if (!m_socket.open(port, error, !room.isEmpty())) {
 		QMutexLocker locker(&m_lock);
 		m_failed = true;
 		m_error = *error;
 		return false;
 	}
 	QList<Candidate> local;
+	if (!room.isEmpty()) {
+		// In a friends' room the players only know each other's addresses in the room: the
+		// program that runs it takes the packets there. No other address is ever given out.
+		Address program, mine;
+		QString programPort = room.section(QLatin1Char(':'), -1);
+		if (!room.startsWith(QLatin1String("room:127.0.0.1:")) || !Address::parse(QStringLiteral("127.0.0.1"), programPort.toInt(), &program) ||
+		    !stunQuery(m_socket, program, &mine)) {
+			m_socket.close();
+			*error = QStringLiteral("the room's connection is not ready; try again");
+			QMutexLocker locker(&m_lock);
+			m_failed = true;
+			m_error = *error;
+			return false;
+		}
+		m_socket.useRoom(program);
+		QMutexLocker locker(&m_lock);
+		m_local = { Candidate { QStringLiteral("host"), mine.toString().section(QLatin1Char(':'), 0, 0), mine.port } };
+		m_deadline = m_clock.elapsed() + HANDSHAKE_TIMEOUT_MS;
+		m_started = true;
+		return true;
+	}
 	QStringList seen;
 	for (const QNetworkInterface& iface : QNetworkInterface::allInterfaces()) {
 		QNetworkInterface::InterfaceFlags flags = iface.flags();

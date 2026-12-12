@@ -15,7 +15,6 @@
 
 #include <memory>
 
-class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -28,6 +27,10 @@ namespace NetplayOnline {
 class MatchSession;
 }
 
+namespace NetplayServers {
+class ServerList;
+}
+
 namespace QGBA {
 
 class ConfigController;
@@ -36,7 +39,7 @@ class LogController;
 class NetplayAudio;
 class NetplayView;
 
-/* The netplay window: a setup page (profile, server, name; play on this computer, run a
+/* The netplay window: a setup page (profile, name, server; play on this computer, run a
  * stress test, or find a match), and the match screen: the game picture scaled by a whole
  * number, with panels beside it for the players, the connection and the match's chat.
  * Keys mapped to the GBA go to the game first. Of the others, F1 hides the panels, F2
@@ -57,6 +60,13 @@ public:
 	 * window offers to close, not to start another: the launcher makes the next one. */
 	void startFromLauncher(const NetplayOnline::ConnectInfo&);
 
+	/* The player's servers, for every window; the first call makes it. */
+	static NetplayServers::ServerList* serverList(ConfigController*);
+	/* The window that runs a server on this computer. */
+	static void hostServer(ConfigController*, QWidget* parent);
+	/* The window of the rooms: servers for friends, without any other server. */
+	void playWithFriends();
+
 signals:
 	void closed();
 
@@ -73,6 +83,9 @@ private:
 	QWidget* buildMatchPage();
 	void browseProfile();
 	void saveSettings();
+	void updateServer();
+	void warnOfDelay();
+	void chooseServer();
 	bool loadProfileInfo(const QString& path, QString* error);
 	void startLocal(bool stressTest);
 	void startOnline();
@@ -100,12 +113,12 @@ private:
 
 	QStackedWidget* m_pages = nullptr;
 	QLineEdit* m_profile = nullptr;
-	QLineEdit* m_host = nullptr;
-	QSpinBox* m_port = nullptr;
-	QLineEdit* m_key = nullptr;
-	QCheckBox* m_ssl = nullptr;
+	QLabel* m_server = nullptr;
+	QSpinBox* m_inputDelay = nullptr;
+	QSpinBox* m_udpPort = nullptr;
 	QLineEdit* m_name = nullptr;
 	QLabel* m_setupStatus = nullptr;
+	QLabel* m_slow = nullptr;
 	QList<QPushButton*> m_startButtons;
 
 	QLabel* m_title = nullptr;

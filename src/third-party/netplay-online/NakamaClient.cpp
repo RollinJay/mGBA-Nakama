@@ -301,6 +301,7 @@ void NakamaClient::connectSocket() {
 		connect(m_socket, &WebSocket::opened, this, &NakamaClient::socketOpened);
 		connect(m_socket, &WebSocket::closed, this, [this](const QString& reason) {
 			m_ticket.clear();
+			m_ticketCid.clear();
 			m_matchId.clear();
 			emit socketClosed(reason);
 		});
@@ -355,15 +356,23 @@ void NakamaClient::matchmake(const QString& query, int minCount, int maxCount, c
 		{ QStringLiteral("string_properties"), strings },
 		{ QStringLiteral("numeric_properties"), numbers },
 	};
-	send(QStringLiteral("matchmaker_add"), add);
+	m_ticketCid = QStringLiteral("ticket-%1").arg(++m_cid);
+	send(QStringLiteral("matchmaker_add"), add, m_ticketCid);
 }
 
 void NakamaClient::cancelMatchmaking() {
+	m_ticketCid.clear();   // a ticket that is still on its way is taken back when it arrives
 	if (m_ticket.isEmpty()) {
 		return;
 	}
-	send(QStringLiteral("matchmaker_remove"), QJsonObject { { QStringLiteral("ticket"), m_ticket } });
+	removeTicket(m_ticket);
 	m_ticket.clear();
+}
+
+void NakamaClient::removeTicket(const QString& ticket) {
+	// the server answers with an error when the ticket has just been matched: that one is ignored
+	send(QStringLiteral("matchmaker_remove"), QJsonObject { { QStringLiteral("ticket"), ticket } },
+	     QStringLiteral("untick-%1").arg(++m_cid));
 }
 
 void NakamaClient::joinMatch(const QString& matchId, const QString& token, const QVariantMap& metadata) {
@@ -450,7 +459,12 @@ void NakamaClient::onSocketText(const QByteArray& text) {
 		emit matchPresence(o.value(QStringLiteral("match_id")).toString(), parsePresences(o.value(QStringLiteral("joins"))),
 		                   parsePresences(o.value(QStringLiteral("leaves"))));
 	} else if (envelope.contains(QStringLiteral("matchmaker_ticket"))) {
-		m_ticket = envelope.value(QStringLiteral("matchmaker_ticket")).toObject().value(QStringLiteral("ticket")).toString();
+		QString ticket = envelope.value(QStringLiteral("matchmaker_ticket")).toObject().value(QStringLiteral("ticket")).toString();
+		if (cid != m_ticketCid) {
+			removeTicket(ticket);
+			return;
+		}
+		m_ticket = ticket;
 		emit matchmakerTicketReceived(m_ticket);
 	} else if (envelope.contains(QStringLiteral("matchmaker_matched"))) {
 		QJsonObject o = envelope.value(QStringLiteral("matchmaker_matched")).toObject();
@@ -462,7 +476,12 @@ void NakamaClient::onSocketText(const QByteArray& text) {
 			m.users.append(parseMatchedUser(u.toObject()));
 		}
 		m.self = parseMatchedUser(o.value(QStringLiteral("self")).toObject());
-		m_ticket.clear();
+		if (m_ticket == m.ticket) {
+			m_ticket.clear();
+		} else {
+			cancelMatchmaking();   // an earlier ticket was matched as it was being replaced
+		}
+		m_ticketCid.clear();
 		emit matchmakerMatched(m);
 	} else if (envelope.contains(QStringLiteral("match"))) {
 		QJsonObject o = envelope.value(QStringLiteral("match")).toObject();
@@ -489,7 +508,7 @@ void NakamaClient::onSocketText(const QByteArray& text) {
 			m_pings.erase(it);
 			emit pong(m_rttMs);
 		}
-	} else if (envelope.contains(QStringLiteral("error"))) {
+	} else if (envelope.contains(QStringLiteral("error")) && !cid.startsWith(QLatin1String("untick-"))) {
 		QJsonObject o = envelope.value(QStringLiteral("error")).toObject();
 		emit serverError(QStringLiteral("server error %1: %2").arg(o.value(QStringLiteral("code")).toInt()).arg(o.value(QStringLiteral("message")).toString()));
 	}
