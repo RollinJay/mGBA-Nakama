@@ -9,13 +9,19 @@
 #include "NetplayAudio.h"
 #include "NetplayView.h"
 
+#include <HostWindow.h>
 #include <MatchSession.h>
 #include <PeerLinks.h>
+#include <ServerList.h>
+#include <RoomWindow.h>
+#include <ServerListDialog.h>
 
 #include <mgba/feature/netplay.h>
 
-#include <QCheckBox>
 #include <QCloseEvent>
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -43,6 +49,7 @@
 
 using namespace QGBA;
 using namespace NetplayOnline;
+using namespace NetplayServers;
 
 namespace {
 
@@ -54,13 +61,20 @@ const char* const STYLE =
 	"QLabel#title { color: #2ee6d6; font-weight: bold; font-size: 15px; }"
 	"QLabel#heading { color: #2ee6d6; font-weight: bold; }"
 	"QLabel#status { color: #b8b0cc; }"
+	"QLabel#slow { color: #ffb347; font-weight: bold; }"
 	"QWidget#side { background: #241d33; }"
 	"QWidget#bar { background: #15111f; }"
 	"QLineEdit, QSpinBox, QTextEdit { background: #15111f; color: #e8e4f0; border: 1px solid #3a3150; padding: 3px; }"
 	"QPushButton { background: #3a3150; color: #e8e4f0; border: 1px solid #4c4266; padding: 5px 12px; }"
 	"QPushButton:hover { background: #4c4266; }"
 	"QPushButton#primary { background: #1f7f78; border-color: #2ee6d6; }"
-	"QCheckBox { color: #e8e4f0; }";
+	"QPushButton:disabled { color: #7a7290; }"
+	"QCheckBox, QGroupBox { color: #e8e4f0; }"
+	"QDialog { background: #1b1726; }"
+	"QComboBox { background: #3a3150; color: #e8e4f0; border: 1px solid #4c4266; padding: 3px 8px; }"
+	"QComboBox QAbstractItemView { background: #15111f; color: #e8e4f0; selection-background-color: #1f7f78; }"
+	"QTreeWidget { background: #15111f; color: #e8e4f0; border: 1px solid #3a3150; selection-background-color: #1f7f78; }"
+	"QHeaderView::section { background: #241d33; color: #b8b0cc; border: 0; padding: 4px; }";
 
 const char* const PLAYER_COLORS[] = { "#ff4f9a", "#2ee6d6", "#ffc94d", "#8f7bff" };
 
@@ -69,6 +83,9 @@ QString escape(const QString& text) {
 }
 
 }
+
+// the window that the rooms' one starts matches in
+static NetplayWindow* s_friends = nullptr;
 
 NetplayWindow::NetplayWindow(ConfigController* config, InputController* input, LogController* log, QWidget* parent)
 	: QWidget(parent, Qt::Window)
@@ -99,6 +116,10 @@ NetplayWindow::NetplayWindow(ConfigController* config, InputController* input, L
 
 NetplayWindow::~NetplayWindow() {
 	m_refresh.stop();
+	if (s_friends == this) {
+		s_friends = nullptr;
+		RoomWindow::forgetPlay();
+	}
 	if (m_runner) {
 		m_runner->requestStop();
 		m_runner->wait();
@@ -132,22 +153,39 @@ QWidget* NetplayWindow::buildSetupPage() {
 	m_name->setMaxLength(16);
 	m_name->setPlaceholderText(tr("2 to 16 characters"));
 	form->addRow(tr("Name"), m_name);
-	QVariant host = m_config->getQtOption("host", SETTINGS_GROUP);
-	m_host = new QLineEdit(host.isNull() ? QStringLiteral("127.0.0.1") : host.toString());
-	m_port = new QSpinBox;
-	m_port->setRange(1, 65535);
-	QVariant port = m_config->getQtOption("port", SETTINGS_GROUP);
-	m_port->setValue(port.isNull() ? 7350 : port.toInt());
-	m_ssl = new QCheckBox(tr("TLS"));
-	m_ssl->setChecked(m_config->getQtOption("ssl", SETTINGS_GROUP).toBool());
+	m_server = new QLabel;
+	m_server->setTextFormat(Qt::PlainText);
+	QPushButton* servers = new QPushButton(tr("Servers and matchmaking..."));
+	connect(servers, &QPushButton::clicked, this, &NetplayWindow::chooseServer);
+	QPushButton* friends = new QPushButton(tr("Play with friends..."));
+	friends->setToolTip(tr("Opens a room, or goes into a friend's with its code. It needs no server."));
+	connect(friends, &QPushButton::clicked, this, &NetplayWindow::playWithFriends);
+	QPushButton* host = new QPushButton(tr("Host a server..."));
+	host->setToolTip(tr("Runs a server on this computer, for you and your friends"));
+	connect(host, &QPushButton::clicked, this, [this]() { hostServer(m_config, this); });
 	QHBoxLayout* serverRow = new QHBoxLayout;
-	serverRow->addWidget(m_host, 1);
-	serverRow->addWidget(m_port);
-	serverRow->addWidget(m_ssl);
-	form->addRow(tr("Nakama server"), serverRow);
-	QVariant key = m_config->getQtOption("key", SETTINGS_GROUP);
-	m_key = new QLineEdit(key.isNull() ? QStringLiteral("defaultkey") : key.toString());
-	form->addRow(tr("Server key"), m_key);
+	serverRow->addWidget(m_server, 1);
+	serverRow->addWidget(friends);
+	serverRow->addWidget(servers);
+	serverRow->addWidget(host);
+	form->addRow(tr("Server"), serverRow);
+	m_inputDelay = new QSpinBox;
+	m_inputDelay->setRange(-1, 10);
+	m_inputDelay->setSpecialValueText(tr("Automatic"));
+	m_inputDelay->setToolTip(tr("Frames between a key and its effect. More of them mean fewer corrections on a slow connection."));
+	QVariant delay = m_config->getQtOption("inputDelay", SETTINGS_GROUP);
+	m_inputDelay->setValue(delay.isNull() ? -1 : delay.toInt());
+	m_udpPort = new QSpinBox;
+	m_udpPort->setRange(0, 65535);
+	m_udpPort->setSpecialValueText(tr("Automatic"));
+	m_udpPort->setToolTip(tr("The UDP port of the direct connections to other players. Choose one to forward it on your router."));
+	m_udpPort->setValue(m_config->getQtOption("udpPort", SETTINGS_GROUP).toInt());
+	QHBoxLayout* connectionRow = new QHBoxLayout;
+	connectionRow->addWidget(m_inputDelay);
+	connectionRow->addWidget(new QLabel(tr("UDP port")));
+	connectionRow->addWidget(m_udpPort);
+	connectionRow->addStretch();
+	form->addRow(tr("Input delay"), connectionRow);
 	layout->addLayout(form);
 
 	QHBoxLayout* buttons = new QHBoxLayout;
@@ -169,7 +207,18 @@ QWidget* NetplayWindow::buildSetupPage() {
 	m_setupStatus->setObjectName("status");
 	m_setupStatus->setWordWrap(true);
 	layout->addWidget(m_setupStatus);
+	m_slow = new QLabel;
+	m_slow->setObjectName("slow");
+	m_slow->setTextFormat(Qt::PlainText);
+	m_slow->setWordWrap(true);
+	layout->addWidget(m_slow);
 	layout->addStretch();
+	ServerList* list = serverList(m_config);
+	connect(list, &ServerList::changed, this, &NetplayWindow::updateServer);
+	connect(list, &ServerList::pingsChanged, this, &NetplayWindow::updateServer);
+	connect(list, &ServerList::roomWarningChanged, this, &NetplayWindow::warnOfDelay);
+	warnOfDelay();
+	updateServer();
 	return page;
 }
 
@@ -258,10 +307,79 @@ void NetplayWindow::browseProfile() {
 void NetplayWindow::saveSettings() {
 	m_config->setQtOption("profile", m_profile->text(), SETTINGS_GROUP);
 	m_config->setQtOption("name", m_name->text(), SETTINGS_GROUP);
-	m_config->setQtOption("host", m_host->text(), SETTINGS_GROUP);
-	m_config->setQtOption("port", m_port->value(), SETTINGS_GROUP);
-	m_config->setQtOption("key", m_key->text(), SETTINGS_GROUP);
-	m_config->setQtOption("ssl", m_ssl->isChecked(), SETTINGS_GROUP);
+	m_config->setQtOption("inputDelay", m_inputDelay->value(), SETTINGS_GROUP);
+	m_config->setQtOption("udpPort", m_udpPort->value(), SETTINGS_GROUP);
+}
+
+ServerList* NetplayWindow::serverList(ConfigController* config) {
+	// the hosting window, which outlives this one, uses it too
+	static QPointer<ServerList> list;
+	if (!list) {
+		list = new ServerList(QDir(ConfigController::configDir()).filePath(QStringLiteral("netplay")),
+		                      ServerList::officialFiles(QStringLiteral("mgba")), QCoreApplication::instance());
+		// the one server of the settings from before there was a list
+		QVariant host = config->getQtOption("host", SETTINGS_GROUP);
+		if (!host.isNull()) {
+			QVariant port = config->getQtOption("port", SETTINGS_GROUP);
+			QVariant key = config->getQtOption("key", SETTINGS_GROUP);
+			list->adopt(host.toString().trimmed(), port.isNull() ? 7350 : port.toInt(),
+			            key.isNull() ? QStringLiteral("defaultkey") : key.toString(),
+			            config->getQtOption("ssl", SETTINGS_GROUP).toBool());
+		}
+	}
+	return list;
+}
+
+void NetplayWindow::hostServer(ConfigController* config, QWidget* parent) {
+	HostWindow::open(serverList(config), QStringLiteral("mgba"), parent);
+}
+
+void NetplayWindow::playWithFriends() {
+	s_friends = this;
+	RoomWindow::open(serverList(m_config), QStringLiteral("mgba"), QFileInfo(m_profile->text()).completeBaseName(), [this](bool) {
+		show();
+		raise();
+		activateWindow();
+		if (m_pages->currentIndex() == 0) {
+			startOnline();
+		}
+	});
+}
+
+void NetplayWindow::chooseServer() {
+	ServerListDialog dialog(serverList(m_config), this);
+	dialog.exec();
+}
+
+/* In a friends' room: the player's matches have more delay. */
+void NetplayWindow::warnOfDelay() {
+	const QString warning = serverList(m_config)->roomWarning();
+	m_slow->setText(warning);
+	m_slow->setVisible(!warning.isEmpty());
+	if (m_chatLog && m_mode == Mode::Online && !warning.isEmpty()) {
+		m_chatLog->append(QStringLiteral("<span style='color:#ffb347'><b>%1</b></span>").arg(warning.toHtmlEscaped()));
+	}
+}
+
+void NetplayWindow::updateServer() {
+	ServerList* list = serverList(m_config);
+	const ServerEntry server = list->selected();
+	if (server.isNull()) {
+		m_server->setText(tr("None yet: add one, or host your own"));
+		m_server->setToolTip(QString());
+		return;
+	}
+	QStringList parts { server.name };
+	if (!server.regionText().isEmpty()) {
+		parts << server.regionText();
+	}
+	if (list->ping(server) >= 0) {
+		parts << tr("%1 ms").arg(list->ping(server));
+	} else if (list->ping(server) == ServerList::PING_NONE) {
+		parts << tr("no answer");
+	}
+	m_server->setText(parts.join(QStringLiteral("  ·  ")));
+	m_server->setToolTip(server.address());
 }
 
 QString NetplayWindow::deviceId() {
@@ -333,23 +451,43 @@ void NetplayWindow::startOnline() {
 		m_setupStatus->setText(tr("Enter a name of 2 to 16 characters."));
 		return;
 	}
+	ServerList* servers = serverList(m_config);
+	const ServerEntry server = servers->selected();
+	if (server.isNull()) {
+		m_setupStatus->setText(tr("Choose a server to look for players on, under Servers and matchmaking."));
+		return;
+	}
 	saveSettings();
 	m_mode = Mode::Online;
 	MatchSession::QuickMatch q;
-	q.server.host = m_host->text().trimmed();
-	q.server.port = m_port->value();
-	q.server.serverKey = m_key->text();
-	q.server.ssl = m_ssl->isChecked();
-	q.deviceId = deviceId();
+	q.server.host = server.host;
+	q.server.port = server.port;
+	q.server.serverKey = server.key;
+	q.server.ssl = server.ssl;
+	q.deviceId = ServerList::deviceId(server, deviceId());
+	q.region = servers->searchRegion();
+	q.openSearch = servers->openSearch();
+	q.port = m_udpPort->value();
 	q.name = name;
 	q.kind = QStringLiteral("mgba");
 	q.identity = m_identity;
 	q.players = m_profilePlayers;
 	q.stunServers = m_config->getQtOption("stun", SETTINGS_GROUP).toStringList();
+	if (q.stunServers.isEmpty() || server.room()) {
+		q.stunServers = server.stun;
+	}
 	if (q.stunServers.isEmpty()) {
 		q.stunServers.append(QStringLiteral("stun.l.google.com:19302"));
 	}
-	MatchSession* session = createSession(-1);
+	MatchSession* session = createSession(m_inputDelay->value());
+	connect(session, &MatchSession::stateChanged, servers, [servers, server](MatchSession::State state) {
+		if (state == MatchSession::State::Matchmaking && servers->selected().id == server.id) {
+			servers->noteSignedIn();
+		}
+	});
+	connect(session, &MatchSession::searching, this, [this](const QString& whom) {
+		m_view->setPlaceholder(tr("Looking for %n other player(s)...", nullptr, m_profilePlayers - 1) + QLatin1Char('\n') + whom);
+	});
 	beginMatchScreen(tr("online"));
 	session->startQuickMatch(q);
 }
@@ -450,6 +588,7 @@ void NetplayWindow::startRunner(NetplayRunner::Options options) {
 	connect(m_runner.get(), &NetplayRunner::sessionStarted, this, [this]() {
 		m_started = true;
 		appendChat(QString(), tr("The session started. Every computer runs every GBA; only keys travel."));
+		warnOfDelay();
 	});
 	connect(m_runner.get(), &NetplayRunner::playerDisconnected, this, [this](int player) {
 		endMatch(tr("%1 lost the connection.").arg(m_playerNames.value(player, tr("Player %1").arg(player + 1))));

@@ -81,6 +81,8 @@ Usernames are unique on a Nakama server. A client asks for the player's chosen n
 
 A player who looks for a match adds a ticket to Nakama's matchmaker with the game's identity (a profile's for mGBA, a ROM's online identity for the melonDS fork), the emulator (`mgba` or `melonds`), the mode (`unranked`) and the number of players, and a query that requires all four to be equal. Players with different ROM files or emulator builds (for the melonDS fork, online protocol versions) therefore never meet. The netplay window's **Find a match**, the melonDS fork's **Quick match** and the launcher's **Find a match** use the same ticket, so a player in an emulator's window finds a player in the launcher.
 
+In mGBA-qt's netplay window the search starts in the player's own **region**, goes on to the nearby regions, and then to the whole world, as in the IKEMEN GO fork: 20 seconds each, unless the server sets other times. Each stage is a new ticket that replaces the last one. An **open** search looks worldwide at once. The region comes from the time zone unless the player chooses one. Tickets without a region, such as the launcher's, meet a regional search when it reaches the worldwide stage. ([netplay-servers](../src/third-party/netplay-servers/README.md) has the details.)
+
 When the matchmaker has enough players, the IKEMEN GO fork's matchmaker hook decides the kind of match: for two players, it creates a server-run `ikemen_session` match; for three or four, it leaves them to a match that Nakama relays. Every player receives the matched users in the same order, which numbers the players.
 
 ### Connecting
@@ -106,13 +108,25 @@ When the matchmaker pairs players in the launcher, the launcher writes the match
 
 mGBA-qt opens the netplay window from **Tools > Netplay...**. It is a window of its own that uses the main window's key mapping and gamepads. (The melonDS fork plays online in its main window instead; see [The melonDS fork](#the-melonds-fork).)
 
-The setup page holds the profile, the player's name (2 to 16 characters), the Nakama server (host, port, TLS) and its server key, and the ways to start:
+The setup page holds the profile, the player's name (2 to 16 characters), the server to play on, the input delay and the UDP port of the direct connections, and the ways to start:
 
 - **Play on this computer:** every player's console runs here; the keyboard and gamepads play player 1, and the other players give no input.
 - **Stress test:** a GekkoNet stress session, which rolls back every frame and compares checksums, to check that a game stays deterministic.
 - **Find a match:** signs in and matchmakes as described under [Online play](#online-play).
 
-mGBA-qt keeps these settings in its `qt.ini`, in the `[netplay]` section, with the device ID and the STUN servers (`stun`; `stun.l.google.com:19302` when empty).
+mGBA-qt keeps these settings in its `qt.ini`, in the `[netplay]` section, with the device ID and the STUN servers (`stun`; when empty, the server's own or `stun.l.google.com:19302`). The servers and the matchmaking settings are in the folder `netplay` beside it. The server of an older version's settings becomes the first one of the list.
+
+**Servers and matchmaking...** lists the servers with their regions and pings. A player can choose one, add one by its address and server key, or take it from a file that whoever runs it gave them. Two settings apply to all of them: the player's region, and whether a search starts there or worldwide. mGBA ships no official server; `online/servers.example.json` shows how a build can ship some. Accounts are separate on each server.
+
+### Hosting a server
+
+**Host a server...**, also under **Tools > Host a netplay server...**, runs a server on this computer: Nakama and a PostgreSQL database of its own, which it can download (Linux, Windows and macOS on 64-bit processors). The server runs until it is stopped or mGBA closes. Its settings are its name, a message to the players, the games, its port and public address, and its matchmaking: how long a search stays in the player's own region and in the nearby ones, whether open searches are allowed, and how often players are paired.
+
+For players elsewhere, forward the server's TCP port (7350 by default) to the computer on the router and enter the public address. Then **Copy for players** copies the address and key, and **Save a file for players...** writes a file that they open with **From a file...**. Use **Play on it here** to play on it yourself. The connection to the server is not encrypted unless a proxy in front of it adds TLS.
+
+For one evening with friends, a room is quicker: **Play with friends...**, also under **Tools**. It needs no set-up, and friends enter it with a code. See [netplay-servers](../src/third-party/netplay-servers/README.md#friends-rooms).
+
+The hosted server has no rankings. Its matches are relayed by Nakama, not run by the IKEMEN GO fork's session module; the games themselves still go directly between the players.
 
 The match screen shows the local player's console: the GBA's picture, which is 240×160, or larger for a ROM hack that declares widescreen margins ([widescreen.md](widescreen.md)). The picture is scaled by a whole number, which keeps pixels square and sharp, and smoothly when the window is smaller than the picture. A column beside it holds the panels:
 
@@ -297,6 +311,7 @@ The channel list needs a connection estimate before two players have connected. 
 | DS online window, Nakama client, what the launcher hands over | The melonDS fork's Qt frontend: `src/frontend/qt_sdl/` (`NetplayOnlineDialog.*`, `NakamaClient.*`, `NetplayLauncher.*`) |
 | netplay-online | The Nakama-Matchmaker repository (`netplay-online/`); a copy in `src/third-party/netplay-online/` here |
 | Launcher | The Nakama-Matchmaker repository (`launcher/`) |
+| Servers, matchmaking by region, hosting | `src/third-party/netplay-servers/` here; a copy in the melonDS fork |
 | Server modules | The IKEMEN GO Nakama fork's `nakama/modules/`, unchanged |
 | DS channel module | The melonDS fork: `src/net/rollback/server/melonds_channel.lua`; a copy in the Nakama-Matchmaker repository's `server/modules/melonds/` |
 
@@ -322,7 +337,7 @@ netplay-online is under the MIT license, as is the IKEMEN GO fork whose protocol
 - Nakama concepts: https://heroiclabs.com/docs/nakama/concepts/
 - IKEMEN GO Nakama fork (source and `nakama/README.md`): https://github.com/RollinJay/IkemenGo-Nakama
 - Nakama Matchmaker and netplay-online (`docs/protocol.md`, `docs/launch.md`, `docs/server.md`): https://github.com/RollinJay/Nakama-Matchmaker
-- melonDS netplay fork (`docs/NETPLAY.md`): https://github.com/RollinJay/melonDS-test
+- melonDS netplay fork (`docs/NETPLAY.md`): https://github.com/RollinJay/melonDS-Nakama
 - GGPO: https://github.com/pond3r/ggpo
 - GekkoNet: https://github.com/HeatXD/GekkoNet
 - KCP, a reliable transport over UDP: https://github.com/skywind3000/kcp

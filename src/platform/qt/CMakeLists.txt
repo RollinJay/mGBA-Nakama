@@ -322,8 +322,11 @@ endif()
 
 if(USE_NETPLAY)
 	# Rollback netplay (doc/netplay.md, doc/netplay-client.md): the online layer shared
-	# with the Nakama-Matchmaker launcher, and the netplay window
+	# with the Nakama-Matchmaker launcher, the servers and matchmaking shared with the
+	# melonDS fork, and the netplay window
 	set(NETPLAY_ONLINE_QT ${QT})
+	set(NETPLAY_SERVERS_QT ${QT})
+	add_subdirectory(${PROJECT_SOURCE_DIR}/src/third-party/netplay-servers ${CMAKE_CURRENT_BINARY_DIR}/netplay-servers EXCLUDE_FROM_ALL)
 	add_subdirectory(${PROJECT_SOURCE_DIR}/src/third-party/netplay-online ${CMAKE_CURRENT_BINARY_DIR}/netplay-online EXCLUDE_FROM_ALL)
 	set(NETPLAY_SRC
 		netplay/NetplayRunner.cpp)
@@ -331,8 +334,19 @@ if(USE_NETPLAY)
 		netplay/NetplayAudio.cpp
 		netplay/NetplayView.cpp
 		netplay/NetplayWindow.cpp)
-	list(APPEND QT_LIBRARIES netplay-online-gekko ${BINARY_NAME}-netplay)
+	list(APPEND QT_LIBRARIES netplay-online-gekko netplay-servers-ui ${BINARY_NAME}-netplay)
 	list(APPEND QT_DEFINES USE_NETPLAY)
+	# the official servers, for a build that ships some (online/servers.example.json)
+	if(EXISTS "${PROJECT_SOURCE_DIR}/online/servers.json")
+		if(APPLE)
+			set_source_files_properties("${PROJECT_SOURCE_DIR}/online/servers.json" PROPERTIES MACOSX_PACKAGE_LOCATION Resources/online)
+			list(APPEND SOURCE_FILES "${PROJECT_SOURCE_DIR}/online/servers.json")
+		elseif(WIN32)
+			install(FILES "${PROJECT_SOURCE_DIR}/online/servers.json" DESTINATION online COMPONENT ${BINARY_NAME}-qt)
+		else()
+			install(FILES "${PROJECT_SOURCE_DIR}/online/servers.json" DESTINATION ${CMAKE_INSTALL_DATADIR}/mgba/online COMPONENT ${BINARY_NAME}-qt)
+		endif()
+	endif()
 	if(BUILD_TEST)
 		add_executable(${BINARY_NAME}-netplay-online-test netplay/online-test.cpp ${NETPLAY_SRC})
 		set_target_properties(${BINARY_NAME}-netplay-online-test PROPERTIES

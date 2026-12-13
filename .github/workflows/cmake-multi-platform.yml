@@ -30,6 +30,9 @@ jobs:
           - os: windows-latest
             c_compiler: cl
             cpp_compiler: cl
+            # nothing else is installed here, and mGBA's frontends need epoxy on
+            # Windows; the nightly workflow builds the whole of it with MSYS2
+            cmake_args: -DLIBMGBA_ONLY=ON
           - os: ubuntu-latest
             c_compiler: gcc
             cpp_compiler: g++
@@ -62,6 +65,7 @@ jobs:
         -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
         -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+        ${{ matrix.cmake_args }}
         -S ${{ github.workspace }}
 
     - name: Build

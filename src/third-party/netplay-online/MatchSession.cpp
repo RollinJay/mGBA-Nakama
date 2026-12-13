@@ -14,6 +14,16 @@ MatchSession::MatchSession(QObject* parent)
 	qRegisterMetaType<NetplayOnline::MatchSession::State>();
 	m_relay.setInterval(20);
 	connect(&m_relay, &QTimer::timeout, this, &MatchSession::relaySignals);
+	// each stage of the search is a new ticket
+	connect(&m_search, &NetplayServers::MatchSearch::ticket, this, [this](const NetplayServers::MatchSearch::Ticket& t) {
+		if (m_state != State::Matchmaking) {
+			m_search.stop();
+			return;
+		}
+		m_client->cancelMatchmaking();
+		m_client->matchmake(t.query, m_wantedPlayers, m_wantedPlayers, t.strings, t.numbers);
+		emit searching(m_search.describe());
+	});
 }
 
 MatchSession::~MatchSession() {
@@ -34,6 +44,7 @@ void MatchSession::fail(const QString& error) {
 	}
 	m_error = error;
 	m_relay.stop();
+	m_search.stop();
 	setState(State::Failed);
 	emit failed(error);
 }
@@ -73,7 +84,10 @@ void MatchSession::startFromLauncher(const ConnectInfo& info) {
 	connect(m_client, &NakamaClient::matchData, this, [this](const QString&, qint64 op, const QByteArray& data, const Presence& sender) {
 		onMatchData(op, data, sender);
 	});
-	connect(m_client, &NakamaClient::matchPresence, this, [this](const QString&, const QList<Presence>&, const QList<Presence>& leaves) {
+	connect(m_client, &NakamaClient::matchPresence, this, [this](const QString&, const QList<Presence>& joins, const QList<Presence>& leaves) {
+		if (!joins.isEmpty()) {
+			sayHello();   // a relayed match gives a player only what is sent after they join
+		}
 		for (const Presence& p : leaves) {
 			int player = playerIndex(p.userId);
 			if (player >= 0 && player != m_self) {
@@ -98,6 +112,8 @@ void MatchSession::startQuickMatch(const QuickMatch& q) {
 	m_stun = q.stunServers;
 	m_port = q.port;
 	m_wantedPlayers = q.players;
+	m_region = q.region;
+	m_openSearch = q.openSearch;
 	connect(m_client, &NakamaClient::failed, this, &MatchSession::fail);
 	connect(m_client, &NakamaClient::signedIn, this, [this]() {
 		setState(State::Connecting);
@@ -110,18 +126,13 @@ void MatchSession::startQuickMatch(const QuickMatch& q) {
 	});
 	connect(m_client, &NakamaClient::socketOpened, this, [this]() {
 		setState(State::Matchmaking);
-		QString players = QString::number(m_wantedPlayers);
-		QVariantMap properties {
-			{ QStringLiteral("game"), m_identity },
-			{ QStringLiteral("kind"), m_kind },
-			{ QStringLiteral("mode"), QStringLiteral("unranked") },
-			{ QStringLiteral("players"), players },
-		};
-		QString query = QStringLiteral("+properties.game:%1 +properties.kind:%2 +properties.mode:unranked +properties.players:%3")
-		                    .arg(m_identity, m_kind, players);
-		m_client->matchmake(query, m_wantedPlayers, m_wantedPlayers, properties, QVariantMap());
+		startSearch();
 	});
 	connect(m_client, &NakamaClient::matchmakerMatched, this, [this](const Matched& m) {
+		if (m_state != State::Matchmaking) {
+			return;
+		}
+		m_search.stop();
 		m_players.clear();
 		for (const MatchedUser& u : m.users) {
 			m_players.append(MatchPlayer { u.presence.userId, u.presence.username });
@@ -137,7 +148,10 @@ void MatchSession::startQuickMatch(const QuickMatch& q) {
 	connect(m_client, &NakamaClient::matchData, this, [this](const QString&, qint64 op, const QByteArray& data, const Presence& sender) {
 		onMatchData(op, data, sender);
 	});
-	connect(m_client, &NakamaClient::matchPresence, this, [this](const QString&, const QList<Presence>&, const QList<Presence>& leaves) {
+	connect(m_client, &NakamaClient::matchPresence, this, [this](const QString&, const QList<Presence>& joins, const QList<Presence>& leaves) {
+		if (!joins.isEmpty()) {
+			sayHello();   // a relayed match gives a player only what is sent after they join
+		}
 		for (const Presence& p : leaves) {
 			int player = playerIndex(p.userId);
 			if (player >= 0 && player != m_self) {
@@ -152,6 +166,29 @@ void MatchSession::startQuickMatch(const QuickMatch& q) {
 	});
 	setState(State::SigningIn);
 	m_client->authenticateDevice(q.deviceId);
+}
+
+/* The server says how long the stages of a search last; one without the region module does
+ * not know the call, and the usual times hold. */
+void MatchSession::startSearch() {
+	using NetplayServers::MatchSearch;
+	m_client->rpc(MatchSearch::rulesRpc(), QJsonObject(), [this](bool ok, const QByteArray& reply, const QString&) {
+		if (m_state != State::Matchmaking) {
+			return;
+		}
+		QString players = QString::number(m_wantedPlayers);
+		MatchSearch::Ticket ticket;
+		ticket.query = QStringLiteral("+properties.game:%1 +properties.kind:%2 +properties.mode:unranked +properties.players:%3")
+		                   .arg(m_identity, m_kind, players);
+		ticket.strings = QVariantMap {
+			{ QStringLiteral("game"), m_identity },
+			{ QStringLiteral("kind"), m_kind },
+			{ QStringLiteral("mode"), QStringLiteral("unranked") },
+			{ QStringLiteral("players"), players },
+		};
+		m_search.start(ticket, m_region, m_openSearch,
+		               MatchSearch::Rules::fromJson(ok ? QJsonDocument::fromJson(reply).object() : QJsonObject()));
+	});
 }
 
 void MatchSession::onMatchJoined(const QString& matchId) {
@@ -171,6 +208,15 @@ void MatchSession::onMatchJoined(const QString& matchId) {
 	}
 	m_earlySignals.clear();
 	m_relay.start();
+	sayHello();
+	setState(State::Linking);
+	emit linking();
+}
+
+void MatchSession::sayHello() {
+	if (!m_links) {
+		return;   // not in the match yet
+	}
 	QJsonObject hello {
 		{ QStringLiteral("player"), m_self },
 		{ QStringLiteral("name"), m_name },
@@ -178,8 +224,6 @@ void MatchSession::onMatchJoined(const QString& matchId) {
 		{ QStringLiteral("kind"), m_kind },
 	};
 	m_client->sendMatchData(OP_HELLO, QJsonDocument(hello).toJson(QJsonDocument::Compact));
-	setState(State::Linking);
-	emit linking();
 }
 
 void MatchSession::onMatchData(qint64 op, const QByteArray& data, const Presence& sender) {
@@ -250,7 +294,11 @@ void MatchSession::setLinked(bool ok, const QString& error) {
 
 void MatchSession::leave() {
 	m_relay.stop();
+	m_search.stop();
 	if (m_client) {
+		if (m_state == State::Matchmaking && m_client->isSocketOpen()) {
+			m_client->cancelMatchmaking();
+		}
 		m_client->leaveMatch();
 		m_client->disconnectSocket();
 	}

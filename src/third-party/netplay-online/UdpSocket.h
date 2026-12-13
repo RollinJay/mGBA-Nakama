@@ -29,7 +29,11 @@ public:
 	UdpSocket& operator=(const UdpSocket&) = delete;
 
 	/* Binds the port, or an ephemeral port when that one is taken or 0. */
-	bool open(quint16 port, QString* error);
+	bool open(quint16 port, QString* error, bool thisComputerOnly = false);
+	/* From now on, talks through a program of this computer (a room's, nakama-room),
+	 * which takes each datagram with its IPv4 address and port in front, and gives what
+	 * comes in the same way. Nothing goes anywhere else. */
+	void useRoom(const Address& program) { m_room = program; }
 	void close();
 	bool isOpen() const;
 	quint16 localPort() const;
@@ -43,6 +47,7 @@ public:
 private:
 	qintptr m_fd;
 	quint16 m_port = 0;
+	Address m_room;   // invalid: none
 };
 
 }

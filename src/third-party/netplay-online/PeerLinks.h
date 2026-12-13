@@ -41,7 +41,8 @@ public:
 
 	/* Opens the socket (the given port, or an ephemeral one when it is taken) and
 	 * gathers candidates: this computer's IPv4 addresses, and the public address from the
-	 * first STUN server ("host:port") that answers. Blocks up to 3 seconds per server. */
+	 * first STUN server ("host:port") that answers. A server "room:127.0.0.1:port" is a
+	 * friends' room that the players are in: then only the address in it. Blocks up to 3 seconds per server. */
 	bool start(quint16 port, const QStringList& stunServers, QString* error);
 
 	/* Signals from the other players, as received through the match (any thread). */

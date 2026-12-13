@@ -28,6 +28,10 @@ using namespace NetplayOnline;
 
 namespace {
 
+// of a datagram through a room: the address in front, and the longest after it
+const int ROOM_HEAD = 6;
+const int ROOM_MOST = 4096;
+
 #ifdef _WIN32
 bool startWinsock() {
 	static bool started = false;
@@ -81,7 +85,7 @@ UdpSocket::~UdpSocket() {
 	close();
 }
 
-bool UdpSocket::open(quint16 port, QString* error) {
+bool UdpSocket::open(quint16 port, QString* error, bool thisComputerOnly) {
 	close();
 #ifdef _WIN32
 	if (!startWinsock()) {
@@ -102,7 +106,7 @@ bool UdpSocket::open(quint16 port, QString* error) {
 		sockaddr_in addr;
 		memset(&addr, 0, sizeof(addr));
 		addr.sin_family = AF_INET;
-		addr.sin_addr.s_addr = htonl(INADDR_ANY);
+		addr.sin_addr.s_addr = htonl(thisComputerOnly ? INADDR_LOOPBACK : INADDR_ANY);
 		addr.sin_port = htons(bindPort);
 		if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
 			CLOSE_SOCKET(fd);
@@ -131,6 +135,7 @@ void UdpSocket::close() {
 		m_fd = BAD_SOCKET;
 	}
 	m_port = 0;
+	m_room = Address();
 }
 
 bool UdpSocket::isOpen() const {
@@ -145,7 +150,21 @@ bool UdpSocket::sendTo(const Address& to, const char* data, int length) {
 	if (m_fd == BAD_SOCKET || !to.isValid()) {
 		return false;
 	}
-	sockaddr_in addr = toSockaddr(to);
+	char packet[ROOM_HEAD + ROOM_MOST];
+	if (m_room.isValid()) {
+		if (length < 0 || length > ROOM_MOST) {
+			return false;
+		}
+		for (int i = 0; i < 4; ++i) {
+			packet[i] = char((to.ip >> (24 - 8 * i)) & 0xFF);
+		}
+		packet[4] = char(to.port >> 8);
+		packet[5] = char(to.port & 0xFF);
+		memcpy(packet + ROOM_HEAD, data, length);
+		data = packet;
+		length += ROOM_HEAD;
+	}
+	sockaddr_in addr = toSockaddr(m_room.isValid() ? m_room : to);
 	return ::sendto(m_fd, data, length, 0, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == length;
 }
 
@@ -171,6 +190,16 @@ int UdpSocket::receive(char* buffer, int capacity, Address* from) {
 		}
 		from->ip = ntohl(addr.sin_addr.s_addr);
 		from->port = ntohs(addr.sin_port);
+		if (m_room.isValid()) {
+			if (*from != m_room || n < ROOM_HEAD) {
+				continue;
+			}
+			const uchar* head = reinterpret_cast<const uchar*>(buffer);
+			from->ip = (quint32(head[0]) << 24) | (quint32(head[1]) << 16) | (quint32(head[2]) << 8) | head[3];
+			from->port = quint16((head[4] << 8) | head[5]);
+			n -= ROOM_HEAD;
+			memmove(buffer, buffer + ROOM_HEAD, n);
+		}
 		return n;
 	}
 }

@@ -66,6 +66,8 @@ int main(int argc, char** argv) {
 	parser.addOption({ "delay", "input delay in frames (default: from the round trip)", "n", "-1" });
 	parser.addOption({ "trace", "write each frame's checksum and keys", "file" });
 	parser.addOption({ "stun", "STUN server host:port", "server" });
+	parser.addOption({ "region", "region to look for players in first", "id" });
+	parser.addOption({ "open", "look for players worldwide from the start" });
 	parser.addOption({ "timeout", "seconds before giving up", "s", "180" });
 	parser.addOption({ "identity", "print the profile's identity and exit" });
 	parser.process(app);
@@ -180,6 +182,12 @@ int main(int argc, char** argv) {
 		q.kind = QStringLiteral("mgba");
 		q.identity = QString::fromLatin1(identity);
 		q.players = profile.players;
+		q.region = parser.value("region");
+		q.openSearch = parser.isSet("open");
+		QObject::connect(&session, &MatchSession::searching, [&](const QString& whom) {
+			fprintf(stdout, "%s: %.1fs: looking for %s\n", qPrintable(name), clock.elapsed() / 1000.0, qPrintable(whom));
+			fflush(stdout);
+		});
 		if (parser.isSet("stun")) {
 			q.stunServers.append(parser.value("stun"));
 		}

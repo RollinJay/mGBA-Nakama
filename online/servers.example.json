@@ -1,0 +1,17 @@
+{
+  "comment": "Copy this file to online/servers.json, next to the mGBA program or in this folder before building, to ship official servers.",
+  "default": "main",
+  "servers": [
+    {
+      "id": "main",
+      "name": "Example server",
+      "host": "online.example.org",
+      "port": 7350,
+      "ssl": false,
+      "server_key": "the server's key",
+      "region": "us-west",
+      "operator": "who runs it",
+      "stun_servers": ["stun.l.google.com:19302"]
+    }
+  ]
+}

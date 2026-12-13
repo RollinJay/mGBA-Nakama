@@ -86,6 +86,31 @@ jobs:
           -DUSE_NETPLAY=ON -DFORCE_QT_VERSION=6
       - name: Build
         run: cmake --build build
+      - name: Check out the IKEMEN GO fork, whose nakama-room makes the friends' rooms
+        uses: actions/checkout@v6
+        with:
+          repository: RollinJay/IkemenGo-Nakama
+          path: ikemen-go
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Build nakama-room
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p room
+          # Until the fork's default branch has it, the package goes without: its rooms
+          # then say that the program is missing
+          if [ -d ikemen-go/nakama/room ]; then
+            out="$PWD/room"
+            cd ikemen-go/nakama/room
+            # -mod=mod: the sums of the modules that only Windows builds with are not in
+            # go.sum; Go's checksum database checks them
+            CGO_ENABLED=0 go build -mod=mod -trimpath -o "$out/" ./cmd/nakama-room
+          else
+            echo "::warning::The IKEMEN GO fork has no nakama/room: no friends' rooms in this build"
+          fi
       - name: Install into the AppDir
         run: |
           DESTDIR="$PWD/AppDir" cmake --install build --component mgba
@@ -93,6 +118,8 @@ jobs:
           # A DATADIR of ../share/mgba lands beside usr/; move it to where mgba-qt looks
           mv AppDir/share/mgba AppDir/usr/share/mgba
           rmdir AppDir/share
+          # In libexec, which linuxdeploy leaves alone: it is a static program
+          if [ -f room/nakama-room ]; then install -D -m 755 room/nakama-room AppDir/usr/libexec/nakama-room; fi
           find AppDir -type f | sort
       - name: Fetch AppImage tools
         run: |
@@ -165,6 +192,31 @@ jobs:
           -DUSE_FFMPEG=OFF -DUSE_NETPLAY=ON -DFORCE_QT_VERSION=6
       - name: Build
         run: cmake --build build
+      - name: Check out the IKEMEN GO fork, whose nakama-room makes the friends' rooms
+        uses: actions/checkout@v6
+        with:
+          repository: RollinJay/IkemenGo-Nakama
+          path: ikemen-go
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Build nakama-room
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p room
+          # Until the fork's default branch has it, the package goes without: its rooms
+          # then say that the program is missing
+          if [ -d ikemen-go/nakama/room ]; then
+            out="$PWD/room"
+            cd ikemen-go/nakama/room
+            # -mod=mod: the sums of the modules that only Windows builds with are not in
+            # go.sum; Go's checksum database checks them
+            CGO_ENABLED=0 go build -mod=mod -trimpath -o "$out/" ./cmd/nakama-room
+          else
+            echo "::warning::The IKEMEN GO fork has no nakama/room: no friends' rooms in this build"
+          fi
       - name: Install and deploy the DLLs
         run: |
           set -euo pipefail
@@ -179,6 +231,7 @@ jobs:
           windeployqt --no-opengl-sw --release --dir "$out" "$out/mGBA.exe"
           # The MinGW DLLs that the program and Qt's plugins load, among them those of
           # FFmpeg, which MSYS2's Qt Multimedia uses as its only media backend
+          if [ -f room/nakama-room.exe ]; then cp room/nakama-room.exe "$out/"; fi
           find "$out" -name '*.exe' -o -name '*.dll' > binaries.txt
           : > ntldd.txt
           while read -r binary; do
@@ -282,6 +335,31 @@ jobs:
           -DBUILD_SHARED=OFF -DBUILD_STATIC=ON -DUSE_FFMPEG=OFF -DUSE_NETPLAY=ON -DFORCE_QT_VERSION=6
       - name: Build
         run: cmake --build build
+      - name: Check out the IKEMEN GO fork, whose nakama-room makes the friends' rooms
+        uses: actions/checkout@v6
+        with:
+          repository: RollinJay/IkemenGo-Nakama
+          path: ikemen-go
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Build nakama-room
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p room
+          # Until the fork's default branch has it, the package goes without: its rooms
+          # then say that the program is missing
+          if [ -d ikemen-go/nakama/room ]; then
+            out="$PWD/room"
+            cd ikemen-go/nakama/room
+            # -mod=mod: the sums of the modules that only Windows builds with are not in
+            # go.sum; Go's checksum database checks them
+            CGO_ENABLED=0 go build -mod=mod -trimpath -o "$out/" ./cmd/nakama-room
+          else
+            echo "::warning::The IKEMEN GO fork has no nakama/room: no friends' rooms in this build"
+          fi
       - name: Bundle the app
         run: |
           set -euo pipefail
@@ -323,6 +401,7 @@ jobs:
             done < <(find dist/mGBA.app -type f \( -perm +111 -o -name '*.dylib' \))
             [ "$changed" = 0 ] && break
           done
+          if [ -f room/nakama-room ]; then cp room/nakama-room dist/mGBA.app/Contents/MacOS/; fi
           codesign --force --deep --sign - dist/mGBA.app
           find dist/mGBA.app -type f | sort
       - name: Check that mGBA starts

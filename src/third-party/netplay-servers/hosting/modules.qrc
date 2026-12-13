@@ -1,0 +1,9 @@
+<RCC>
+  <qresource prefix="/netplay-servers">
+    <file>modules/community/community.lua</file>
+    <file>modules/matchmaking/emulator_matchmaking.lua</file>
+    <file>modules/matchmaking/ikemen_limits.lua</file>
+    <file>modules/matchmaking/ikemen_regions.lua</file>
+    <file>modules/melonds/melonds_channel.lua</file>
+  </qresource>
+</RCC>
