@@ -337,7 +337,7 @@ netplay-online is under the MIT license, as is the IKEMEN GO fork whose protocol
 - Nakama concepts: https://heroiclabs.com/docs/nakama/concepts/
 - IKEMEN GO Nakama fork (source and `nakama/README.md`): https://github.com/RollinJay/IkemenGo-Nakama
 - Nakama Matchmaker and netplay-online (`docs/protocol.md`, `docs/launch.md`, `docs/server.md`): https://github.com/RollinJay/Nakama-Matchmaker
-- melonDS netplay fork (`docs/NETPLAY.md`): https://github.com/RollinJay/melonDS-test
+- melonDS netplay fork (`docs/NETPLAY.md`): https://github.com/RollinJay/melonDS-Nakama
 - GGPO: https://github.com/pond3r/ggpo
 - GekkoNet: https://github.com/HeatXD/GekkoNet
 - KCP, a reliable transport over UDP: https://github.com/skywind3000/kcp

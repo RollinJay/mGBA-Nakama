@@ -1,6 +1,6 @@
 # netplay-servers
 
-The servers, matchmaking and hosting that the [mGBA fork](https://github.com/RollinJay/mgba) and the [melonDS fork](https://github.com/RollinJay/melonDS-test) share. They work as in the [IKEMEN GO Nakama fork](https://github.com/RollinJay/IkemenGo-Nakama). Both emulators carry the same copy; change both together. Qt 5 or 6, MIT license (the Lua modules under `hosting/modules/` have licenses of their own beside them).
+The servers, matchmaking and hosting that the [mGBA fork](https://github.com/RollinJay/mGBA-Nakama) and the [melonDS fork](https://github.com/RollinJay/melonDS-Nakama) share. They work as in the [IKEMEN GO Nakama fork](https://github.com/RollinJay/IkemenGo-Nakama). Both emulators carry the same copy; change both together. Qt 5 or 6, MIT license (the Lua modules under `hosting/modules/` have licenses of their own beside them).
 
 | Files | What they do |
 |---|---|
