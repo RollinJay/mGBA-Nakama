@@ -76,13 +76,14 @@ jobs:
             qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qt6-wayland libgl-dev \
             libsdl2-dev libzip-dev zipcmp zipmerge ziptool libedit-dev libelf-dev libepoxy-dev \
             libpng-dev zlib1g-dev libsqlite3-dev liblua5.4-dev libjson-c-dev libfreetype-dev \
+            libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev \
             libfuse2 xvfb x11-utils libgl1-mesa-dri
       - name: Configure
         # DATADIR relative to the program, so that the AppImage finds its shaders,
         # scripts and game database
         run: >
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
-          -DDATADIR=../share/mgba -DBUILD_SHARED=OFF -DBUILD_STATIC=ON -DUSE_FFMPEG=OFF
+          -DDATADIR=../share/mgba -DBUILD_SHARED=OFF -DBUILD_STATIC=ON -DUSE_FFMPEG=ON
           -DUSE_NETPLAY=ON -DFORCE_QT_VERSION=6
       - name: Build
         run: cmake --build build
@@ -113,6 +114,8 @@ jobs:
           fi
       - name: Install into the AppDir
         run: |
+          # CMake goes on without FFmpeg if it misses a part; mixes need it (doc/mixes.md)
+          ldd build/qt/mgba-qt | grep libavcodec
           DESTDIR="$PWD/AppDir" cmake --install build --component mgba
           DESTDIR="$PWD/AppDir" cmake --install build --component mgba-qt
           # A DATADIR of ../share/mgba lands beside usr/; move it to where mgba-qt looks
@@ -185,11 +188,11 @@ jobs:
             mingw-w64-x86_64-qt6-translations mingw-w64-x86_64-sdl3 mingw-w64-x86_64-libzip
             mingw-w64-x86_64-lua mingw-w64-x86_64-json-c mingw-w64-x86_64-freetype mingw-w64-x86_64-libepoxy
             mingw-w64-x86_64-libelf mingw-w64-x86_64-libpng mingw-w64-x86_64-zlib mingw-w64-x86_64-sqlite3
-            mingw-w64-x86_64-ntldd
+            mingw-w64-x86_64-ffmpeg mingw-w64-x86_64-ntldd
       - name: Configure
         run: >
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED=OFF -DBUILD_STATIC=ON
-          -DUSE_FFMPEG=OFF -DUSE_NETPLAY=ON -DFORCE_QT_VERSION=6
+          -DUSE_FFMPEG=ON -DUSE_NETPLAY=ON -DFORCE_QT_VERSION=6
       - name: Build
         run: cmake --build build
       - name: Check out the IKEMEN GO fork, whose nakama-room makes the friends' rooms
@@ -228,6 +231,8 @@ jobs:
           # two steps, windeployqt and the MinGW DLLs, follow below.
           cmake --install build --component mgba --prefix "$out"
           cmake --install build --component mgba-qt --prefix "$out"
+          # CMake goes on without FFmpeg if it misses a part; mixes need it (doc/mixes.md)
+          ntldd "$out/mGBA.exe" | grep -i avcodec
           windeployqt --no-opengl-sw --release --dir "$out" "$out/mGBA.exe"
           # The MinGW DLLs that the program and Qt's plugins load, among them those of
           # FFmpeg, which MSYS2's Qt Multimedia uses as its only media backend
@@ -323,7 +328,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
-        run: brew install ninja pkgconf qt sdl3 libzip lua json-c freetype libpng
+        run: brew install ninja pkgconf qt sdl3 libzip lua json-c freetype libpng ffmpeg
       - name: Configure
         # mGBA's CMake sets a macOS 10.6 or 10.7 deployment target for the code outside
         # the Qt frontend, GekkoNet included, and libc++ then refuses std::visit, which
@@ -332,7 +337,7 @@ jobs:
         run: >
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix qt)"
           -DCMAKE_CXX_FLAGS=-D_LIBCPP_DISABLE_AVAILABILITY
-          -DBUILD_SHARED=OFF -DBUILD_STATIC=ON -DUSE_FFMPEG=OFF -DUSE_NETPLAY=ON -DFORCE_QT_VERSION=6
+          -DBUILD_SHARED=OFF -DBUILD_STATIC=ON -DUSE_FFMPEG=ON -DUSE_NETPLAY=ON -DFORCE_QT_VERSION=6
       - name: Build
         run: cmake --build build
       - name: Check out the IKEMEN GO fork, whose nakama-room makes the friends' rooms
@@ -365,6 +370,8 @@ jobs:
           set -euo pipefail
           mkdir dist
           cp -R build/qt/mGBA.app dist/
+          # CMake goes on without FFmpeg if it misses a part; mixes need it (doc/mixes.md)
+          otool -L dist/mGBA.app/Contents/MacOS/mGBA | grep avcodec
           # The data files that "cmake --install" would add to the bundle
           res=dist/mGBA.app/Contents/Resources
           mkdir -p "$res/shaders"
@@ -376,7 +383,7 @@ jobs:
           # macdeployqt misses some libraries that other Homebrew libraries load (such
           # as brotli for freetype); copy those too and point their users at the copies
           fw=dist/mGBA.app/Contents/Frameworks
-          for _ in 1 2 3 4 5; do
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
             changed=0
             while IFS= read -r f; do
               # A copied library may still carry its Homebrew path as its own name
