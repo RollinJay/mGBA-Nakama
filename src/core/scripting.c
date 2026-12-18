@@ -198,6 +198,7 @@ struct mScriptCoreAdapter {
 #ifdef ENABLE_DEBUGGERS
 	struct mScriptDebugger debugger;
 #endif
+	bool quiet;
 	struct mRumble rumble;
 	struct mRumbleIntegrator rumbleIntegrator;
 	struct mRumble* oldRumble;
@@ -1447,11 +1448,32 @@ DEFINE_CALLBACK(memoryBlocksChanged,
 		_rebuildMemoryMap(scriptContext, adapter);
 	})
 
-void mScriptContextAttachCore(struct mScriptContext* context, struct mCore* core) {
+static struct mCoreCallbacks _coreCallbacks(struct mScriptContext* context, bool quiet) {
+	if (quiet) {
+		return (struct mCoreCallbacks) {
+			.memoryBlocksChanged = mCoreCallback(memoryBlocksChanged),
+			.context = context
+		};
+	}
+	return (struct mCoreCallbacks) {
+		.videoFrameEnded = mCoreCallback(frame),
+		.coreCrashed = mCoreCallback(crashed),
+		.sleep = mCoreCallback(sleep),
+		.shutdown = mCoreCallback(stop),
+		.keysRead = mCoreCallback(keysRead),
+		.savedataUpdated = mCoreCallback(savedataUpdated),
+		.alarm = mCoreCallback(alarm),
+		.memoryBlocksChanged = mCoreCallback(memoryBlocksChanged),
+		.context = context
+	};
+}
+
+static void _attachCore(struct mScriptContext* context, struct mCore* core, bool quiet) {
 	struct mScriptValue* coreValue = mScriptValueAlloc(mSCRIPT_TYPE_MS_S(mScriptCoreAdapter));
 	struct mScriptCoreAdapter* adapter = calloc(1, sizeof(*adapter));
 	adapter->core = core;
 	adapter->context = context;
+	adapter->quiet = quiet;
 
 	adapter->memory.refs = mSCRIPT_VALUE_UNREF;
 	adapter->memory.flags = 0;
@@ -1468,30 +1490,22 @@ void mScriptContextAttachCore(struct mScriptContext* context, struct mCore* core
 	adapter->rotation.readTiltY = _rotationReadTiltY;
 	adapter->rotation.readGyroZ = _rotationReadGyroZ;
 
-	adapter->oldRumble = core->getPeripheral(core, mPERIPH_RUMBLE);
-	adapter->oldRotation = core->getPeripheral(core, mPERIPH_ROTATION);
-	core->setPeripheral(core, mPERIPH_RUMBLE, &adapter->rumble);
-	core->setPeripheral(core, mPERIPH_ROTATION, &adapter->rotation);
+	if (!quiet) {
+		adapter->oldRumble = core->getPeripheral(core, mPERIPH_RUMBLE);
+		adapter->oldRotation = core->getPeripheral(core, mPERIPH_ROTATION);
+		core->setPeripheral(core, mPERIPH_RUMBLE, &adapter->rumble);
+		core->setPeripheral(core, mPERIPH_ROTATION, &adapter->rotation);
+	}
 
 #ifdef M_CORE_GBA
 	adapter->luminance.readLuminance = _readLuminance;
-	if (core->platform(core) == mPLATFORM_GBA) {
+	if (!quiet && core->platform(core) == mPLATFORM_GBA) {
 		adapter->oldLuminance = core->getPeripheral(core, mPERIPH_GBA_LUMINANCE);
 		core->setPeripheral(core, mPERIPH_GBA_LUMINANCE, &adapter->luminance);
 	}
 #endif
 
-	struct mCoreCallbacks callbacks = {
-		.videoFrameEnded = mCoreCallback(frame),
-		.coreCrashed = mCoreCallback(crashed),
-		.sleep = mCoreCallback(sleep),
-		.shutdown = mCoreCallback(stop),
-		.keysRead = mCoreCallback(keysRead),
-		.savedataUpdated = mCoreCallback(savedataUpdated),
-		.alarm = mCoreCallback(alarm),
-		.memoryBlocksChanged = mCoreCallback(memoryBlocksChanged),
-		.context = context
-	};
+	struct mCoreCallbacks callbacks = _coreCallbacks(context, quiet);
 	core->addCoreCallbacks(core, &callbacks);
 
 	_rebuildMemoryMap(context, adapter);
@@ -1501,6 +1515,14 @@ void mScriptContextAttachCore(struct mScriptContext* context, struct mCore* core
 	mScriptContextSetGlobal(context, "emu", coreValue);
 }
 
+void mScriptContextAttachCore(struct mScriptContext* context, struct mCore* core) {
+	_attachCore(context, core, false);
+}
+
+void mScriptContextAttachCoreQuietly(struct mScriptContext* context, struct mCore* core) {
+	_attachCore(context, core, true);
+}
+
 void mScriptContextDetachCore(struct mScriptContext* context) {
 	struct mScriptCoreAdapter* adapter = _getAdapter(context);
 	if (!adapter) {
@@ -1508,27 +1530,19 @@ void mScriptContextDetachCore(struct mScriptContext* context) {
 	}
 	_clearMemoryMap(context, adapter, true);
 	struct mCore* core = adapter->core;
-	core->setPeripheral(core, mPERIPH_RUMBLE, adapter->oldRumble);
-	core->setPeripheral(core, mPERIPH_ROTATION, adapter->oldRotation);
+	if (!adapter->quiet) {
+		core->setPeripheral(core, mPERIPH_RUMBLE, adapter->oldRumble);
+		core->setPeripheral(core, mPERIPH_ROTATION, adapter->oldRotation);
+	}
 	if (adapter->rotationCbTable) {
 		mScriptValueDeref(adapter->rotationCbTable);
 	}
 
-	struct mCoreCallbacks callbacks = {
-		.videoFrameEnded = mCoreCallback(frame),
-		.coreCrashed = mCoreCallback(crashed),
-		.sleep = mCoreCallback(sleep),
-		.shutdown = mCoreCallback(stop),
-		.keysRead = mCoreCallback(keysRead),
-		.savedataUpdated = mCoreCallback(savedataUpdated),
-		.alarm = mCoreCallback(alarm),
-		.memoryBlocksChanged = mCoreCallback(memoryBlocksChanged),
-		.context = context
-	};
+	struct mCoreCallbacks callbacks = _coreCallbacks(context, adapter->quiet);
 	core->removeCoreCallbacks(core, &callbacks);
 
 #ifdef M_CORE_GBA
-	if (core->platform(core) == mPLATFORM_GBA) {
+	if (!adapter->quiet && core->platform(core) == mPLATFORM_GBA) {
 		core->setPeripheral(core, mPERIPH_GBA_LUMINANCE, adapter->oldLuminance);
 	}
 	if (adapter->luminanceCb) {

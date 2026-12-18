@@ -8,12 +8,16 @@
 #include <mgba/internal/gba/gba.h>
 
 #define BACKGROUND_TEXT_SELECT_CHARACTER \
-	xBase = localX & 0xF8; \
-	if (background->size & 1) { \
-		xBase += (localX & 0x100) << 5; \
+	if (UNLIKELY(background->fixedMap)) { \
+		mapData = background->mapCache[(localX >> 3) & 0x3F]; \
+	} else { \
+		xBase = localX & 0xF8; \
+		if (background->size & 1) { \
+			xBase += (localX & 0x100) << 5; \
+		} \
+		screenBase = yBase + (xBase >> 3); \
+		LOAD_16(mapData, screenBase << 1, vram); \
 	} \
-	screenBase = yBase + (xBase >> 3); \
-	LOAD_16(mapData, screenBase << 1, vram); \
 
 #define DRAW_BACKGROUND_MODE_0_TILE_SUFFIX_16(BLEND, OBJWIN) \
 	paletteData = GBA_TEXT_MAP_PALETTE(mapData) << 4; \
@@ -572,6 +576,40 @@ void GBAVideoSoftwareRendererDrawBackgroundMode0(struct GBAVideoSoftwareRenderer
 			} else {
 				DRAW_BACKGROUND_MODE_0(256, Blend, OBJWIN);
 			}
+		}
+	}
+}
+
+void GBAVideoSoftwareRendererDrawMarginMap(struct GBAVideoSoftwareRenderer* renderer, struct GBAVideoSoftwareBackground* background, int y, int start, int end) {
+	int inY = y;
+	if (background->mosaic) {
+		inY -= _floorMod(y, GBAMosaicControlGetBgV(renderer->mosaic) + 1);
+	}
+	inY += background->y - background->offsetY;
+	const uint16_t* map = &renderer->marginStyle.map[background->index][((inY >> 3) & (GBA_MARGIN_MAP_SIZE - 1)) * GBA_MARGIN_MAP_SIZE];
+	struct GBAVideoSoftwareBackground margin = *background;
+	memcpy(margin.mapCache, map, sizeof(margin.mapCache));
+	margin.yCache = inY >> 3;
+	margin.fixedMap = true;
+
+	int offset = background->x - background->offsetX - renderer->margins.left;
+	int x = start;
+	while (x < end) {
+		// the next run of columns that have a tile
+		int runStart = x;
+		while (x < end && map[((x + offset) >> 3) & (GBA_MARGIN_MAP_SIZE - 1)] != GBA_MARGIN_MAP_EMPTY) {
+			x += 8 - ((x + offset) & 7);
+		}
+		if (x > end) {
+			x = end;
+		}
+		if (x > runStart) {
+			renderer->start = runStart;
+			renderer->end = x;
+			GBAVideoSoftwareRendererDrawBackgroundMode0(renderer, &margin, y);
+		}
+		while (x < end && map[((x + offset) >> 3) & (GBA_MARGIN_MAP_SIZE - 1)] == GBA_MARGIN_MAP_EMPTY) {
+			x += 8 - ((x + offset) & 7);
 		}
 	}
 }

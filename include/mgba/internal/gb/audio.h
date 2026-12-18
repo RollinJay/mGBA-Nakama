@@ -158,6 +158,15 @@ enum GBAudioStyle {
 	GB_AUDIO_GBA, // GBA PSG
 };
 
+/* Changes what the player hears without changing the emulated hardware or its savestates
+ * (mixes: doc/mixes.md). Both run on the thread that runs the core. */
+struct mAudioMixin {
+	/* Channels to leave out: bits 0 to 3 for the Game Boy's, 4 and 5 for the GBA's A and B */
+	uint8_t mute;
+	/* Called with the samples that are about to be heard, to add to them */
+	void (*process)(struct mAudioMixin*, struct mStereoSample* samples, size_t count, unsigned rate);
+};
+
 struct GBAudio {
 	struct GB* p;
 	struct mTiming* timing;
@@ -205,6 +214,12 @@ struct GBAudio {
 	size_t samples;
 	bool forceDisableCh[4];
 	int masterVolume;
+
+	// What is heard instead of currentSamples when there is a mixin; not emulated state
+	struct mAudioMixin* mixin;
+	struct mStereoSample mixedSamples[GB_MAX_SAMPLES];
+	int32_t mixedCapLeft;
+	int32_t mixedCapRight;
 };
 
 void GBAudioInit(struct GBAudio* audio, size_t samples, uint8_t* nr52, enum GBAudioStyle style);
@@ -243,6 +258,8 @@ void GBAudioRun(struct GBAudio* audio, int32_t timestamp, int channels);
 void GBAudioUpdateFrame(struct GBAudio* audio);
 
 void GBAudioSamplePSG(struct GBAudio* audio, int16_t* left, int16_t* right);
+// The same, without the channels that the mixin mutes
+void GBAudioSamplePSGMixed(struct GBAudio* audio, int16_t* left, int16_t* right);
 
 struct GBSerializedPSGState;
 void GBAudioPSGSerialize(const struct GBAudio* audio, struct GBSerializedPSGState* state, uint32_t* flagsOut);

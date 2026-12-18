@@ -8,6 +8,7 @@
 
 #include <mgba/core/core.h>
 #include <mgba/core/log.h>
+#include <mgba/feature/mix.h>
 #include <mgba/feature/netplay.h>
 #include <mgba-util/audio-resampler.h>
 
@@ -90,6 +91,26 @@ void NetplayRunner::run() {
 	emit finished(error);
 }
 
+void NetplayRunner::beforeFrame(mNetplaySession* s, bool shown, void* context) {
+	NetplayRunner* self = static_cast<NetplayRunner*>(context);
+	// The resampler leaves the last few samples of a frame until it has the next ones. Frames
+	// that are re-simulated in between must not push them out, which would click.
+	mCore* core = GBALinkMachineCore(s->machine, self->m_localGba);
+	mAudioBuffer* buffer = core->getAudioBuffer(core);
+	if (!shown && !self->m_holdsAudio) {
+		self->m_heldAudio.resize(mAudioBufferAvailable(buffer) * 2);
+		mAudioBufferRead(buffer, self->m_heldAudio.data(), self->m_heldAudio.size() / 2);
+		self->m_holdsAudio = true;
+	} else if (shown && self->m_holdsAudio) {
+		mAudioBufferClear(buffer);
+		mAudioBufferWrite(buffer, self->m_heldAudio.data(), self->m_heldAudio.size() / 2);
+		self->m_holdsAudio = false;
+	}
+	if (self->m_mix) {
+		mMixSetHidden(self->m_mix, !shown);
+	}
+}
+
 /* Called after every frame the session advances. */
 void NetplayRunner::onFrame(mNetplaySession* s, bool shown, void* context) {
 	NetplayRunner* self = static_cast<NetplayRunner*>(context);
@@ -99,7 +120,17 @@ void NetplayRunner::onFrame(mNetplaySession* s, bool shown, void* context) {
 		++self->m_pendingResim;
 		return;
 	}
+	if (self->m_mix) {
+		mMixFrame(self->m_mix);
+	}
 	QMutexLocker locker(&self->m_lock);
+	if (self->m_mix && GBALinkMachineUpdateVideoSize(s->machine, self->m_localGba)) {
+		// the mix made the screen another size, which is from the next picture on
+		unsigned width, height;
+		GBALinkMachineVideoSize(s->machine, self->m_localGba, &width, &height);
+		self->m_videoWidth[self->m_localGba] = int(width);
+		self->m_videoHeight[self->m_localGba] = int(height);
+	}
 	for (int i = 0; i < self->m_gbas; ++i) {
 		if (!self->m_drawAll && i != self->m_localGba) {
 			continue;
@@ -158,6 +189,31 @@ QString NetplayRunner::runSession() {
 		m_videoWidth[i] = int(width);
 		m_videoHeight[i] = int(height);
 	}
+	mCore* localCore = GBALinkMachineCore(machine, profile->player[localPlayer].gba);
+	if (m_options.openMix) {
+		uint32_t crc32 = 0;
+		localCore->checksum(localCore, &crc32, mCHECKSUM_CRC32);
+		m_mix = m_options.openMix(localCore, crc32);
+	}
+	auto closeMix = [this]() {
+		if (m_mix) {
+			mMixStopped(m_mix);
+			mMixClose(m_mix);
+			m_mix = nullptr;
+		}
+	};
+	if (m_mix) {
+		int gba = profile->player[localPlayer].gba;
+		mMixSetVideoBackend(m_mix, m_options.mixBackend);
+		mMixSetCore(m_mix, localCore);
+		mMixSetHidden(m_mix, true);   // until the first frame that is shown
+		mMixStarted(m_mix);
+		GBALinkMachineUpdateVideoSize(machine, gba);
+		unsigned width, height;
+		GBALinkMachineVideoSize(machine, gba, &width, &height);
+		m_videoWidth[gba] = int(width);
+		m_videoHeight[gba] = int(height);
+	}
 	m_gbas = GBALinkMachineGBAs(machine);   // after the sizes: the window reads them in this order
 	m_localGba = profile->player[localPlayer].gba;
 	{
@@ -203,6 +259,7 @@ QString NetplayRunner::runSession() {
 			m_options.links->close();
 			mAudioResamplerDeinit(&audio.resampler);
 			mAudioBufferDeinit(&audio.resampled);
+			closeMix();
 			GBALinkMachineClose(machine);
 			m_machine = nullptr;
 			return linkError;
@@ -263,6 +320,7 @@ QString NetplayRunner::runSession() {
 	}
 	mNetplaySessionInit(&session, machine, profile.get(), gekko);
 	session.frameCallback = &NetplayRunner::onFrame;
+	session.beforeFrameCallback = &NetplayRunner::beforeFrame;
 	session.frameContext = this;
 	sessionInit = true;
 	if (!m_options.tracePath.isEmpty()) {
@@ -337,6 +395,9 @@ QString NetplayRunner::runSession() {
 				} else if (p == localPlayer) {
 					keys = m_keys;
 				}
+				if (m_mix && p == localPlayer) {
+					keys |= mMixKeys(m_mix) & 0x3FF;   // goes to every player like any other key
+				}
 				uint8_t input[NETPLAY_INPUT_SIZE];
 				mNetplayEncodeKeys(keys, input);
 				gekko_add_local_input(gekko, handles[p], input);
@@ -347,6 +408,8 @@ QString NetplayRunner::runSession() {
 			GekkoGameEvent** gameEvents = gekko_update_session(gekko, &count);
 			m_pendingResim = 0;
 			mNetplaySessionHandleEvents(&session, gameEvents, count);
+			// games change the rate when they set up their sound
+			mAudioResamplerSetSource(&audio.resampler, audioCore->getAudioBuffer(audioCore), audioCore->audioSampleRate(audioCore), true);
 			mAudioResamplerProcess(&audio.resampler);
 			int16_t samples[2 * 2048];
 			size_t got;
@@ -414,6 +477,7 @@ QString NetplayRunner::runSession() {
 	}
 	mAudioResamplerDeinit(&audio.resampler);
 	mAudioBufferDeinit(&audio.resampled);
+	closeMix();
 	GBALinkMachineClose(machine);
 	m_machine = nullptr;
 	return result;

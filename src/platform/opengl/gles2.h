@@ -85,6 +85,8 @@ struct mGLES2Context {
 
 	struct mRectangle layerDims[VIDEO_LAYER_MAX];
 	struct mSize imageSizes[VIDEO_LAYER_MAX];
+	int windowWidth;
+	int windowHeight;
 	int x;
 	int y;
 	int width;
@@ -94,6 +96,7 @@ struct mGLES2Context {
 	struct mGLES2Shader finalShader;
 	struct mGLES2Shader interframeShader;
 	struct mGLES2Shader overlayShader;
+	struct mGLES2Shader hdShader;
 
 	struct mGLES2Shader* shaders;
 	size_t nShaders;

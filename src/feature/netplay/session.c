@@ -42,6 +42,9 @@ static void _advance(struct mNetplaySession* s, const struct GekkoGameEvent* ev)
 	if (hidden) {
 		GBALinkMachineSetRender(s->machine, false);
 	}
+	if (s->beforeFrameCallback) {
+		s->beforeFrameCallback(s, !hidden, s->frameContext);
+	}
 	mNetplayRunFrame(s->machine, profile, keys);
 	if (hidden) {
 		GBALinkMachineSetRender(s->machine, true);

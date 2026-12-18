@@ -358,6 +358,30 @@ static int _applyBias(struct GBAAudio* audio, int sample) {
 	return ((sample - GBARegisterSOUNDBIASGetBias(audio->soundbias)) * audio->masterVolume * 3) >> 4;
 }
 
+// What the player hears at a sample when there is a mixin: the same sum as in GBAAudioSample,
+// without the channels that the mixin mutes
+static void _sampleMixed(struct GBAAudio* audio, int sample) {
+	uint8_t mute = audio->psg.mixin->mute;
+	int psgShift = 4 - audio->volume;
+	int16_t left = 0;
+	int16_t right = 0;
+	GBAudioSamplePSGMixed(&audio->psg, &left, &right);
+	left >>= psgShift;
+	right >>= psgShift;
+	if (!audio->forceDisableChA && !(mute & 0x10)) {
+		int value = (audio->chA.samples[sample] * 4) >> !audio->volumeChA;
+		left += audio->chALeft ? value : 0;
+		right += audio->chARight ? value : 0;
+	}
+	if (!audio->forceDisableChB && !(mute & 0x20)) {
+		int value = (audio->chB.samples[sample] * 4) >> !audio->volumeChB;
+		left += audio->chBLeft ? value : 0;
+		right += audio->chBRight ? value : 0;
+	}
+	audio->psg.mixedSamples[sample].left = _applyBias(audio, left);
+	audio->psg.mixedSamples[sample].right = _applyBias(audio, right);
+}
+
 void GBAAudioSample(struct GBAAudio* audio, int32_t timestamp) {
 	timestamp -= audio->lastSample;
 	timestamp -= audio->sampleIndex * audio->sampleInterval; // TODO: This can break if the interval changes between samples
@@ -369,6 +393,9 @@ void GBAAudioSample(struct GBAAudio* audio, int32_t timestamp) {
 		int16_t sampleRight = 0;
 		int psgShift = 4 - audio->volume;
 		GBAudioRun(&audio->psg, sample * audio->sampleInterval + audio->lastSample, 0xF);
+		if (UNLIKELY(audio->psg.mixin)) {
+			_sampleMixed(audio, sample);
+		}
 		GBAudioSamplePSG(&audio->psg, &sampleLeft, &sampleRight);
 		sampleLeft >>= psgShift;
 		sampleRight >>= psgShift;
@@ -414,13 +441,19 @@ static void _sample(struct mTiming* timing, void* user, uint32_t cyclesLate) {
 	memset(audio->chA.samples, audio->chA.samples[samples - 1], sizeof(audio->chA.samples));
 	memset(audio->chB.samples, audio->chB.samples[samples - 1], sizeof(audio->chB.samples));
 
+	const struct mStereoSample* heard = audio->currentSamples;
+	if (UNLIKELY(audio->psg.mixin)) {
+		heard = audio->psg.mixedSamples;
+		audio->psg.mixin->process(audio->psg.mixin, audio->psg.mixedSamples, samples, GBA_ARM7TDMI_FREQUENCY / audio->sampleInterval);
+	}
+
 	mCoreSyncLockAudio(audio->p->sync);
-	mAudioBufferWrite(&audio->psg.buffer, (int16_t*) audio->currentSamples, samples);
+	mAudioBufferWrite(&audio->psg.buffer, (const int16_t*) heard, samples);
 	if (audio->p->stream) {
 		if (audio->p->stream->postAudioFrame) {
 			int i;
 			for (i = 0; i < samples; ++i) {
-				audio->p->stream->postAudioFrame(audio->p->stream, audio->currentSamples[i].left,audio->currentSamples[i].right);
+				audio->p->stream->postAudioFrame(audio->p->stream, heard[i].left, heard[i].right);
 			}
 		}
 		if (audio->p->stream->postAudioBuffer) {

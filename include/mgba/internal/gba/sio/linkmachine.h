@@ -75,6 +75,8 @@ struct mCore* GBALinkMachineCore(struct GBALinkMachine*, int gba);
  * or larger for a ROM that declares widescreen margins (doc/widescreen.md). */
 const mColor* GBALinkMachineFramebuffer(const struct GBALinkMachine*, int gba);
 void GBALinkMachineVideoSize(const struct GBALinkMachine*, int gba, unsigned* width, unsigned* height);
+/* After a change of a GBA's margins, between frames. Returns whether the size is another. */
+bool GBALinkMachineUpdateVideoSize(struct GBALinkMachine*, int gba);
 uint16_t GBALinkMachineRead16(struct GBALinkMachine*, int gba, uint32_t address);
 void GBALinkMachineWrite16(struct GBALinkMachine*, int gba, uint32_t address, uint16_t value);
 void GBALinkMachineGetStats(const struct GBALinkMachine*, struct GBALinkMachineStats*);

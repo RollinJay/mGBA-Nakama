@@ -51,6 +51,8 @@
 #include "MemoryAccessLogView.h"
 #include "MemorySearch.h"
 #include "MemoryView.h"
+#include "MixController.h"
+#include "MixView.h"
 #include "MultiplayerController.h"
 #ifdef USE_NETPLAY
 #include "netplay/NetplayWindow.h"
@@ -106,6 +108,7 @@ Window::Window(CoreManager* manager, ConfigController* config, int playerId, QWi
 	, m_inputController(this)
 	, m_shortcutController(new ShortcutController(this))
 	, m_playerId(playerId)
+	, m_mixes(new MixController(this))
 {
 	setFocusPolicy(Qt::StrongFocus);
 	setAcceptDrops(true);
@@ -1137,6 +1140,7 @@ void Window::unimplementedBiosCall(int) {
 }
 
 void Window::reloadDisplayDriver() {
+	m_mixes->setVideoBackend(nullptr);
 	if (m_controller) {
 		m_display->stopDrawing();
 		detachWidget();
@@ -1211,6 +1215,7 @@ void Window::reloadDisplayDriver() {
 		proxy = std::make_shared<VideoProxy>();
 	}
 	m_display->setVideoProxy(std::move(proxy));
+	m_mixes->setVideoBackend(m_display->videoBackend());
 #ifdef ENABLE_SCRIPTING
 	if (m_scripting) {
 		m_scripting->setVideoBackend(m_display->videoBackend());
@@ -1850,6 +1855,7 @@ void Window::setupMenu(QMenuBar* menubar) {
 	}, "tools");
 
 	addGameAction(tr("&Cheats..."), "cheatsWindow", openControllerTView<CheatsView>(), "tools");
+	addGameAction(tr("&Mixes..."), "mixes", openControllerTView<MixView>(m_mixes), "tools");
 #ifdef ENABLE_SCRIPTING
 	m_actions.addAction(tr("Scripting..."), "scripting", this, &Window::scriptingOpen, "tools");
 #endif
@@ -2088,6 +2094,7 @@ void Window::setupOptions() {
 	videoScale->connect([this](const QVariant& value) {
 		if (m_display) {
 			m_display->setVideoScale(value.toInt());
+			m_mixes->updateVideoScale();
 #ifdef ENABLE_SCRIPTING
 			if (m_controller && m_scripting) {
 				m_scripting->updateVideoScale();
@@ -2305,6 +2312,9 @@ void Window::setController(CoreController* controller) {
 	connect(m_controller.get(), &CoreController::stopping, this, &Window::gameStopped);
 	connect(m_controller.get(), &CoreController::stopping, GBAApp::app(), &GBAApp::resumeScreensaver);
 	connect(m_controller.get(), &CoreController::paused, this, &Window::updateFrame);
+	connect(m_controller.get(), &CoreController::pictureSizeChanged, this, [this]() {
+		m_display->resizeContext();
+	});
 
 #ifndef Q_OS_MAC
 	connect(m_controller.get(), &CoreController::paused, [this]() {
@@ -2386,6 +2396,9 @@ void Window::setController(CoreController* controller) {
 	}
 #endif
 
+	m_mixes->setVideoBackend(m_display->videoBackend());
+	m_mixes->setController(m_controller);
+
 	attachDisplay();
 	m_controller->loadConfig(m_config);
 	m_config->updateOption("showOSD");
@@ -2432,6 +2445,7 @@ void Window::attachDisplay() {
 		m_display->setMaximumSize({});
 	}
 	m_display->startDrawing(m_controller);
+	m_display->installEventFilter(m_mixes);
 
 #ifdef ENABLE_SCRIPTING
 	if (m_scripting) {

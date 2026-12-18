@@ -191,18 +191,12 @@ bool ScriptingController::eventFilter(QObject* obj, QEvent* ev) {
 	return false;
 }
 
-void ScriptingController::scriptingEvent(QObject* obj, QEvent* event) {
-	if (!m_controller) {
-		return;
-	}
-
-	CoreController::Interrupter interrupter(m_controller);
-
+bool ScriptingController::inputEvent(mScriptContext* context, CoreController* controller, QObject* obj, QEvent* event) {
 	switch (event->type()) {
 	case QEvent::FocusOut:
 	case QEvent::WindowDeactivate:
-		mScriptContextClearKeys(&m_scriptContext);
-		return;
+		mScriptContextClearKeys(context);
+		return true;
 	case QEvent::KeyPress:
 	case QEvent::KeyRelease: {
 		struct mScriptKeyEvent ev{{mSCRIPT_EV_TYPE_KEY}};
@@ -211,8 +205,8 @@ void ScriptingController::scriptingEvent(QObject* obj, QEvent* event) {
 			static_cast<QKeyEvent*>(event)->isAutoRepeat() ? mSCRIPT_INPUT_STATE_HELD : mSCRIPT_INPUT_STATE_DOWN;
 		ev.key = qtToScriptingKey(keyEvent);
 		ev.modifiers = qtToScriptingModifiers(keyEvent->modifiers());
-		mScriptContextFireEvent(&m_scriptContext, &ev.d);
-		return;
+		mScriptContextFireEvent(context, &ev.d);
+		return true;
 	}
 	case QEvent::MouseButtonPress:
 	case QEvent::MouseButtonRelease: {
@@ -221,19 +215,19 @@ void ScriptingController::scriptingEvent(QObject* obj, QEvent* event) {
 		ev.mouse = 0;
 		ev.state = event->type() == QEvent::MouseButtonPress ? mSCRIPT_INPUT_STATE_DOWN : mSCRIPT_INPUT_STATE_UP;
 		ev.button = 31 - clz32(mouseEvent->button());
-		mScriptContextFireEvent(&m_scriptContext, &ev.d);
-		return;
+		mScriptContextFireEvent(context, &ev.d);
+		return true;
 	}
 	case QEvent::MouseMove: {
 		struct mScriptMouseMoveEvent ev{{mSCRIPT_EV_TYPE_MOUSE_MOVE}};
 		auto mouseEvent = static_cast<QMouseEvent*>(event);
 		QPoint pos = mouseEvent->pos();
-		pos = static_cast<Display*>(obj)->normalizedPoint(m_controller.get(), pos);
+		pos = static_cast<Display*>(obj)->normalizedPoint(controller, pos);
 		ev.mouse = 0;
 		ev.x = pos.x();
 		ev.y = pos.y();
-		mScriptContextFireEvent(&m_scriptContext, &ev.d);
-		return;
+		mScriptContextFireEvent(context, &ev.d);
+		return true;
 	}
 	case QEvent::Wheel: {
 		struct mScriptMouseWheelEvent ev{{mSCRIPT_EV_TYPE_MOUSE_WHEEL}};
@@ -248,11 +242,24 @@ void ScriptingController::scriptingEvent(QObject* obj, QEvent* event) {
 			ev.x = adelta.x();
 			ev.y = adelta.y();
 		}
-		mScriptContextFireEvent(&m_scriptContext, &ev.d);
-		return;
+		mScriptContextFireEvent(context, &ev.d);
+		return true;
 	}
 	default:
 		break;
+	}
+	return false;
+}
+
+void ScriptingController::scriptingEvent(QObject* obj, QEvent* event) {
+	if (!m_controller) {
+		return;
+	}
+
+	CoreController::Interrupter interrupter(m_controller);
+
+	if (inputEvent(&m_scriptContext, m_controller.get(), obj, event)) {
+		return;
 	}
 
 	auto type = event->type();

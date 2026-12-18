@@ -152,6 +152,8 @@ set(SOURCE_FILES
 	MemorySearch.cpp
 	MemoryView.cpp
 	MessagePainter.cpp
+	MixController.cpp
+	MixView.cpp
 	MultiplayerController.cpp
 	ObjView.cpp
 	OpenGLBug.cpp
@@ -331,6 +333,7 @@ if(USE_NETPLAY)
 	set(NETPLAY_SRC
 		netplay/NetplayRunner.cpp)
 	list(APPEND SOURCE_FILES ${NETPLAY_SRC}
+		netplay/MixLayers.cpp
 		netplay/NetplayAudio.cpp
 		netplay/NetplayView.cpp
 		netplay/NetplayWindow.cpp)

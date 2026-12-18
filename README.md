@@ -22,6 +22,7 @@ What the fork adds:
 - **Play with friends.** **Tools > Play with friends...** opens a private room that friends enter with a code. It needs no server, router settings or other set-up, and hides the players' IP addresses from each other unless they turn that off to play with less delay.
 - **Matches from a launcher.** [Nakama Matchmaker](https://github.com/RollinJay/Nakama-Matchmaker) is a separate program that lists games, holds a chat room for each and finds opponents. When it pairs players for a GBA game, it starts mGBA-qt, which opens the netplay window on that match. A player in the launcher and a player in mGBA-qt's netplay window can be matched with each other.
 - **Widescreen for ROM hacks.** A ROM hack can carry a short declaration that asks for margins around the GBA's 240×160 picture. mGBA-qt then draws a larger picture, up to 512×256, from the same video state, while the emulated GBA stays as it is. A ROM without the declaration looks as it does in upstream mGBA. The setting is under **Settings > Emulation**, on by default, and needs the software renderer.
+- **Mixes.** A *mix* is a folder of files that gives a game new music and sound effects, HD videos for its cutscenes, a wider screen and sharp graphics on top, without changing the game. It is the idea of melonMix, for GBA games. **Tools > Mixes...** makes and chooses them, and they work in online matches too. [doc/mixes.md](doc/mixes.md) is the guide.
 - **The GBA's own screen and timing.** An earlier "Widescreen Test" build of this fork enlarged the emulated screen to 320×200, which changed the video timing of every game. The fork emulates the GBA's 240×160 screen and timing again, and gets widescreen only from the margins described above.
 
 Netplay has so far been tested on Linux, with every player on one computer. Game channels, challenges, spectating, replays and ranks are planned but not built, and there is no relay yet for players whose routers prevent direct connections.
@@ -32,15 +33,16 @@ This fork is one of several projects that share one online service. Nakama Match
 
 - `mGBA-nightly-linux-x86_64.AppImage`, for x86_64 Linux. It is built on Ubuntu 22.04 and needs a system at least that new.
 - `mGBA-nightly-windows-x86_64.zip`, for 64-bit Windows 10 or newer.
-- `mGBA-nightly-macos-arm64.zip`, for Macs with Apple silicon and macOS 14 or newer.
+- `mGBA-nightly-macos-arm64.zip`, for Macs with Apple silicon and macOS 15 or newer.
 - `SHA256SUMS.txt`, the SHA-256 checksums of the three.
 
-These are automatic builds, not stable releases, and they leave out video and GIF recording. Netplay on Windows and macOS has not been tested yet. The macOS app is not notarized by Apple, so macOS blocks its first start until it is allowed under System Settings > Privacy & Security. mGBA's own updater (Settings > Update) would replace a nightly build with upstream mGBA, which lacks the fork's features.
+These are automatic builds, not stable releases. Netplay on Windows and macOS has not been tested yet. The macOS app is not notarized by Apple, so macOS blocks its first start until it is allowed under System Settings > Privacy & Security. mGBA's own updater (Settings > Update) would replace a nightly build with upstream mGBA, which lacks the fork's features.
 
-The details are in three documents:
+The details are in four documents:
 
 - [doc/netplay.md](doc/netplay.md): how the rollback netplay works, profiles, building, the test program and test results;
 - [doc/netplay-client.md](doc/netplay-client.md): the netplay window, online play, the launcher's hand-off, and what is planned;
+- [doc/mixes.md](doc/mixes.md): how to make a mix;
 - [doc/widescreen.md](doc/widescreen.md): how a ROM hack declares widescreen, and what the margins show.
 
 To build the fork yourself, follow [Compiling](#compiling) below. Netplay is on by default and needs a C++20 compiler ([doc/netplay.md](doc/netplay.md#building)).

@@ -61,6 +61,9 @@ void GBAudioInit(struct GBAudio* audio, size_t samples, uint8_t* nr52, enum GBAu
 	audio->masterVolume = GB_AUDIO_VOLUME_MAX;
 	audio->nr52 = nr52;
 	audio->style = style;
+	audio->mixin = NULL;
+	audio->mixedCapLeft = 0;
+	audio->mixedCapRight = 0;
 	if (style == GB_AUDIO_GBA) {
 		audio->timingFactor = 4;
 	} else {
@@ -793,6 +796,17 @@ void GBAudioSamplePSG(struct GBAudio* audio, int16_t* left, int16_t* right) {
 	*right = sampleRight * (1 + audio->volumeRight);
 }
 
+void GBAudioSamplePSGMixed(struct GBAudio* audio, int16_t* left, int16_t* right) {
+	bool disabled[4];
+	memcpy(disabled, audio->forceDisableCh, sizeof(disabled));
+	int i;
+	for (i = 0; i < 4; ++i) {
+		audio->forceDisableCh[i] = disabled[i] || ((audio->mixin->mute >> i) & 1);
+	}
+	GBAudioSamplePSG(audio, left, right);
+	memcpy(audio->forceDisableCh, disabled, sizeof(disabled));
+}
+
 void GBAudioSample(struct GBAudio* audio, int32_t timestamp) {
 	int interval = SAMPLE_INTERVAL * audio->timingFactor;
 	timestamp -= audio->lastSample;
@@ -814,6 +828,18 @@ void GBAudioSample(struct GBAudio* audio, int32_t timestamp) {
 
 		audio->currentSamples[sample].left = degradedLeft;
 		audio->currentSamples[sample].right = degradedRight;
+
+		if (UNLIKELY(audio->mixin)) {
+			GBAudioSamplePSGMixed(audio, &sampleLeft, &sampleRight);
+			sampleLeft = (sampleLeft * audio->masterVolume * 6) >> 7;
+			sampleRight = (sampleRight * audio->masterVolume * 6) >> 7;
+			degradedLeft = sampleLeft - (audio->mixedCapLeft >> 16);
+			degradedRight = sampleRight - (audio->mixedCapRight >> 16);
+			audio->mixedCapLeft = (sampleLeft << 16) - degradedLeft * FILTER;
+			audio->mixedCapRight = (sampleRight << 16) - degradedRight * FILTER;
+			audio->mixedSamples[sample].left = degradedLeft;
+			audio->mixedSamples[sample].right = degradedRight;
+		}
 	}
 
 	audio->sampleIndex = sample;
@@ -828,13 +854,19 @@ static void _sample(struct mTiming* timing, void* user, uint32_t cyclesLate) {
 	struct GBAudio* audio = user;
 	GBAudioSample(audio, mTimingCurrentTime(audio->timing));
 
+	const struct mStereoSample* heard = audio->currentSamples;
+	if (UNLIKELY(audio->mixin)) {
+		heard = audio->mixedSamples;
+		audio->mixin->process(audio->mixin, audio->mixedSamples, GB_MAX_SAMPLES, DMG_SM83_FREQUENCY / SAMPLE_INTERVAL);
+	}
+
 	mCoreSyncLockAudio(audio->p->sync);
-	mAudioBufferWrite(&audio->buffer, (int16_t*) audio->currentSamples, GB_MAX_SAMPLES);
+	mAudioBufferWrite(&audio->buffer, (const int16_t*) heard, GB_MAX_SAMPLES);
 	if (audio->p->stream) {
 		if (audio->p->stream->postAudioFrame) {
 			int i;
 			for (i = 0; i < GB_MAX_SAMPLES; ++i) {
-				audio->p->stream->postAudioFrame(audio->p->stream, audio->currentSamples[i].left,audio->currentSamples[i].right);
+				audio->p->stream->postAudioFrame(audio->p->stream, heard[i].left, heard[i].right);
 			}
 		}
 		if (audio->p->stream->postAudioBuffer) {

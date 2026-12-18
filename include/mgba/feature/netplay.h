@@ -111,6 +111,8 @@ struct mNetplaySession {
 	/* optional: called after every frame advanced; shown is false for frames that
 	 * GekkoNet re-simulates or runs ahead, whose pictures and sound are not used */
 	void (*frameCallback)(struct mNetplaySession*, bool shown, void* context);
+	/* optional: the same, before the frame */
+	void (*beforeFrameCallback)(struct mNetplaySession*, bool shown, void* context);
 	void* frameContext;
 };
 

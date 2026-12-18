@@ -30,6 +30,7 @@
 #include <mgba/internal/gb/renderers/cache-set.h>
 #endif
 #include "feature/sqlite3/no-intro.h"
+#include <mgba/feature/mix.h>
 #include <mgba-util/math.h>
 #include <mgba-util/vfs.h>
 
@@ -108,7 +109,7 @@ CoreController::CoreController(mCore* core, QObject* parent)
 		controller->m_frameCounter = -1;
 
 		if (!controller->m_hwaccel) {
-			context->core->setVideoBuffer(context->core, reinterpret_cast<mColor*>(controller->m_activeBuffer.data()), controller->screenDimensions().width());
+			controller->setPictureBuffer();
 		}
 
 		QString message(tr("Reset r%1-%2 %3").arg(gitRevision).arg(QLatin1String(gitCommitShort)).arg(controller->m_crc32, 8, 16, QLatin1Char('0')));
@@ -230,6 +231,13 @@ CoreController::~CoreController() {
 
 	mCoreThreadJoin(&m_threadContext);
 
+	if (m_threadContext.mix) {
+		// The display can be gone, if the game didn't get to start
+		mMixSetVideoBackend(m_threadContext.mix, nullptr);
+		mMixClose(m_threadContext.mix);
+		m_threadContext.mix = nullptr;
+	}
+
 #ifdef ENABLE_DEBUGGERS
 	mDebuggerDeinit(&m_debugger);
 #endif
@@ -320,13 +328,13 @@ void CoreController::loadConfig(ConfigController* config) {
 
 	QSize sizeBefore = screenDimensions();
 	m_activeBuffer.resize(videoBufferBytes(sizeBefore));
-	m_threadContext.core->setVideoBuffer(m_threadContext.core, reinterpret_cast<mColor*>(m_activeBuffer.data()), sizeBefore.width());
+	setPictureBuffer();
 
 	mCoreLoadForeignConfig(m_threadContext.core, config->config());
 
 	QSize sizeAfter = screenDimensions();
 	m_activeBuffer.resize(videoBufferBytes(sizeAfter));
-	m_threadContext.core->setVideoBuffer(m_threadContext.core, reinterpret_cast<mColor*>(m_activeBuffer.data()), sizeAfter.width());
+	setPictureBuffer();
 	{
 		QMutexLocker locker(&m_bufferMutex);
 		if (m_completeBuffer.size() < m_activeBuffer.size()) {
@@ -497,7 +505,7 @@ void CoreController::start() {
 	m_activeBuffer.fill(0xFF);
 	m_completeBuffer = m_activeBuffer;
 
-	m_threadContext.core->setVideoBuffer(m_threadContext.core, reinterpret_cast<mColor*>(m_activeBuffer.data()), size.width());
+	setPictureBuffer();
 
 	if (!mCoreThreadStart(&m_threadContext)) {
 		emit failed();
@@ -1231,7 +1239,7 @@ void CoreController::setFramebufferHandle(int fb) {
 	if (hasStarted()) {
 		m_threadContext.core->reloadConfigOption(m_threadContext.core, "hwaccelVideo", NULL);
 		if (!m_hwaccel) {
-			m_threadContext.core->setVideoBuffer(m_threadContext.core, reinterpret_cast<mColor*>(m_activeBuffer.data()), screenDimensions().width());
+			setPictureBuffer();
 		}
 	}
 }
@@ -1260,7 +1268,48 @@ int CoreController::updateAutofire() {
 	return active;
 }
 
+void CoreController::setPictureBuffer() {
+	m_bufferSize = screenDimensions();
+	m_threadContext.core->setVideoBuffer(m_threadContext.core, reinterpret_cast<mColor*>(m_activeBuffer.data()), m_bufferSize.width());
+}
+
+// A mix can change the margins of a GBA's picture while the game runs
+void CoreController::updatePictureSize() {
+	if (m_hwaccel || platform() != mPLATFORM_GBA || m_bufferSize == screenDimensions()) {
+		return;
+	}
+	m_activeBuffer.fill(0);
+	setPictureBuffer();
+	QMetaObject::invokeMethod(this, "pictureSizeChanged");
+}
+
+void CoreController::setMix(mMix* mix) {
+	Interrupter interrupter(this);
+	mMix* old = m_threadContext.mix;
+	m_threadContext.mix = nullptr;
+	if (old) {
+		mMixClose(old);
+	}
+	if (mix) {
+#ifdef ENABLE_DEBUGGERS
+		if (mMixNeedsDebugger(mix)) {
+			attachDebugger(false);
+		}
+#endif
+		mMixSetCore(mix, m_threadContext.core);
+		mMixSetVideoScale(mix, videoScale());
+		if (hasStarted()) {
+			mMixStarted(mix);
+		}
+		m_threadContext.mix = mix;
+	}
+	if (hasStarted()) {
+		updatePictureSize();
+	}
+}
+
 void CoreController::finishFrame() {
+	updatePictureSize();
 	if (!m_hwaccel) {
 		unsigned width, height;
 		m_threadContext.core->currentVideoSize(m_threadContext.core, &width, &height);

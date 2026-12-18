@@ -37,6 +37,7 @@ class ConfigController;
 class InputController;
 class LogController;
 class NetplayAudio;
+class MixLayers;
 class NetplayView;
 
 /* The netplay window: a setup page (profile, name, server; play on this computer, run a
@@ -141,6 +142,7 @@ private:
 	bool m_profileAll = false;
 	QStringList m_playerNames;
 
+	std::unique_ptr<MixLayers> m_mixLayers;   // before the runner, whose thread draws on them
 	std::unique_ptr<NetplayRunner> m_runner;
 	QPointer<NetplayOnline::MatchSession> m_session;
 	NetplayAudio* m_audio = nullptr;

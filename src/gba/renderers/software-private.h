@@ -17,6 +17,9 @@
 
 #define ENABLED_MAX 4
 
+// Draws start to end of a margin with the background's margin map
+void GBAVideoSoftwareRendererDrawMarginMap(struct GBAVideoSoftwareRenderer* renderer,
+                                           struct GBAVideoSoftwareBackground* background, int y, int start, int end);
 void GBAVideoSoftwareRendererDrawBackgroundMode0(struct GBAVideoSoftwareRenderer* renderer,
                                                  struct GBAVideoSoftwareBackground* background, int y);
 void GBAVideoSoftwareRendererDrawBackgroundMode2(struct GBAVideoSoftwareRenderer* renderer,

@@ -46,6 +46,8 @@ public:
 	bool load(VFileDevice& vf, const QString& name);
 
 	void scriptingEvent(QObject* obj, QEvent* ev);
+	// Passes a keyboard or mouse event on a display to a script
+	static bool inputEvent(mScriptContext*, CoreController*, QObject* display, QEvent*);
 
 	mScriptContext* context() { return &m_scriptContext; }
 	ScriptingTextBufferModel* textBufferModel() const { return m_bufferModel; }

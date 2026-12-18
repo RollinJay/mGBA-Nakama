@@ -36,10 +36,29 @@ enum VideoLayer {
 	VIDEO_LAYER_OVERLAY7,
 	VIDEO_LAYER_OVERLAY8,
 	VIDEO_LAYER_OVERLAY9,
+	// The rest are drawn last, at the resolution of the window instead of the emulated screen,
+	// and do not make the frame larger (doc/mixes.md).
+	// The movie takes up the whole window, on black, as large as its aspect ratio allows; its
+	// dimensions only say whether it is shown.
+	VIDEO_LAYER_MOVIE,
+	// The dimensions of these are in the same units as the other layers', whatever the size of
+	// their image.
+	VIDEO_LAYER_HD0,
+	VIDEO_LAYER_HD1,
+	VIDEO_LAYER_HD2,
+	VIDEO_LAYER_HD3,
+	VIDEO_LAYER_HD4,
+	VIDEO_LAYER_HD5,
+	VIDEO_LAYER_HD6,
+	VIDEO_LAYER_HD7,
 	VIDEO_LAYER_MAX
 };
 
-#define VIDEO_LAYER_OVERLAY_COUNT VIDEO_LAYER_MAX - VIDEO_LAYER_OVERLAY0
+#define VIDEO_LAYER_OVERLAY_COUNT (VIDEO_LAYER_MOVIE - VIDEO_LAYER_OVERLAY0)
+#define VIDEO_LAYER_HD_COUNT (VIDEO_LAYER_MAX - VIDEO_LAYER_HD0)
+
+// The layers from here on are drawn at the resolution of the window
+#define VIDEO_LAYER_FIRST_HD VIDEO_LAYER_MOVIE
 
 struct VideoBackend {
 	void (*init)(struct VideoBackend*, WHandle handle);
@@ -73,6 +92,8 @@ struct VideoShader {
 };
 
 void VideoBackendGetFrame(const struct VideoBackend*, struct mRectangle* frame);
+// Where an image goes in a window to be as large as its aspect ratio allows
+void VideoBackendFitImage(const struct mSize* image, int width, int height, struct mRectangle* out);
 void VideoBackendGetFrameSize(const struct VideoBackend*, unsigned* width, unsigned* height);
 void VideoBackendRecenter(struct VideoBackend* v, unsigned scale);
 

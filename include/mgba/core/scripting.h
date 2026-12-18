@@ -58,6 +58,10 @@ bool mScriptBridgeLookupSymbol(struct mScriptBridge*, const char* name, int32_t*
 
 struct mScriptContext;
 void mScriptContextAttachCore(struct mScriptContext*, struct mCore*);
+/* The same without taking part in the core's rumble and sensors, so that it can share the core
+ * with another context and be detached at any time. It is up to the caller to trigger the
+ * callbacks for what the core does. */
+void mScriptContextAttachCoreQuietly(struct mScriptContext*, struct mCore*);
 void mScriptContextDetachCore(struct mScriptContext*);
 
 CXX_GUARD_END
