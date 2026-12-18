@@ -114,8 +114,9 @@ jobs:
           fi
       - name: Install into the AppDir
         run: |
-          # CMake goes on without FFmpeg if it misses a part; mixes need it (doc/mixes.md)
+          # CMake goes on without FFmpeg or Lua if it can't find them; mixes need both (doc/mixes.md)
           ldd build/qt/mgba-qt | grep libavcodec
+          ldd build/qt/mgba-qt | grep liblua
           DESTDIR="$PWD/AppDir" cmake --install build --component mgba
           DESTDIR="$PWD/AppDir" cmake --install build --component mgba-qt
           # A DATADIR of ../share/mgba lands beside usr/; move it to where mgba-qt looks
@@ -179,16 +180,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          # MSYS2 is taking its older MINGW64 environment down, package by package
+          msystem: UCRT64
           update: true
           install: >-
             git zip
-            mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-qt6-base mingw-w64-x86_64-qt6-multimedia mingw-w64-x86_64-qt6-tools
-            mingw-w64-x86_64-qt6-translations mingw-w64-x86_64-sdl3 mingw-w64-x86_64-libzip
-            mingw-w64-x86_64-lua mingw-w64-x86_64-json-c mingw-w64-x86_64-freetype mingw-w64-x86_64-libepoxy
-            mingw-w64-x86_64-libelf mingw-w64-x86_64-libpng mingw-w64-x86_64-zlib mingw-w64-x86_64-sqlite3
-            mingw-w64-x86_64-ffmpeg mingw-w64-x86_64-ntldd
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-qt6-base mingw-w64-ucrt-x86_64-qt6-multimedia mingw-w64-ucrt-x86_64-qt6-tools
+            mingw-w64-ucrt-x86_64-qt6-translations mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-libzip
+            mingw-w64-ucrt-x86_64-lua mingw-w64-ucrt-x86_64-json-c mingw-w64-ucrt-x86_64-freetype mingw-w64-ucrt-x86_64-libepoxy
+            mingw-w64-ucrt-x86_64-libelf mingw-w64-ucrt-x86_64-libpng mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-sqlite3
+            mingw-w64-ucrt-x86_64-ffmpeg mingw-w64-ucrt-x86_64-ntldd
       - name: Configure
         run: >
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED=OFF -DBUILD_STATIC=ON
@@ -231,8 +233,9 @@ jobs:
           # two steps, windeployqt and the MinGW DLLs, follow below.
           cmake --install build --component mgba --prefix "$out"
           cmake --install build --component mgba-qt --prefix "$out"
-          # CMake goes on without FFmpeg if it misses a part; mixes need it (doc/mixes.md)
+          # CMake goes on without FFmpeg or Lua if it can't find them; mixes need both (doc/mixes.md)
           ntldd "$out/mGBA.exe" | grep -i avcodec
+          ntldd "$out/mGBA.exe" | grep -i 'lua.*dll'
           windeployqt --no-opengl-sw --release --dir "$out" "$out/mGBA.exe"
           # The MinGW DLLs that the program and Qt's plugins load, among them those of
           # FFmpeg, which MSYS2's Qt Multimedia uses as its only media backend
@@ -242,7 +245,7 @@ jobs:
           while read -r binary; do
             ntldd -R "$binary" >> ntldd.txt || true
           done < binaries.txt
-          { grep -i mingw64 ntldd.txt || true; } | cut -d'>' -f2 \
+          { grep -i ucrt64 ntldd.txt || true; } | cut -d'>' -f2 \
             | sed -e 's/(0x[0-9a-f]\+)//' -e 's/^ \+//' -e 's/ \+$//' -e 's,\\,/,g' | sort -u > deps.txt
           while read -r dep; do
             [ -e "$out/$(basename "$dep")" ] || cp -v "$dep" "$out/"
@@ -324,7 +327,7 @@ jobs:
     name: macOS arm64 (zipped app)
     needs: check
     if: needs.check.outputs.build == 'true'
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
@@ -370,8 +373,9 @@ jobs:
           set -euo pipefail
           mkdir dist
           cp -R build/qt/mGBA.app dist/
-          # CMake goes on without FFmpeg if it misses a part; mixes need it (doc/mixes.md)
+          # CMake goes on without FFmpeg or Lua if it can't find them; mixes need both (doc/mixes.md)
           otool -L dist/mGBA.app/Contents/MacOS/mGBA | grep avcodec
+          otool -L dist/mGBA.app/Contents/MacOS/mGBA | grep liblua
           # The data files that "cmake --install" would add to the bundle
           res=dist/mGBA.app/Contents/Resources
           mkdir -p "$res/shaders"

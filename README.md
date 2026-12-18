@@ -33,7 +33,7 @@ This fork is one of several projects that share one online service. Nakama Match
 
 - `mGBA-nightly-linux-x86_64.AppImage`, for x86_64 Linux. It is built on Ubuntu 22.04 and needs a system at least that new.
 - `mGBA-nightly-windows-x86_64.zip`, for 64-bit Windows 10 or newer.
-- `mGBA-nightly-macos-arm64.zip`, for Macs with Apple silicon and macOS 14 or newer.
+- `mGBA-nightly-macos-arm64.zip`, for Macs with Apple silicon and macOS 15 or newer.
 - `SHA256SUMS.txt`, the SHA-256 checksums of the three.
 
 These are automatic builds, not stable releases. Netplay on Windows and macOS has not been tested yet. The macOS app is not notarized by Apple, so macOS blocks its first start until it is allowed under System Settings > Privacy & Security. mGBA's own updater (Settings > Update) would replace a nightly build with upstream mGBA, which lacks the fork's features.
