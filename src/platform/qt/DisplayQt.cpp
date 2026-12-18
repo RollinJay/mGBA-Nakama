@@ -88,6 +88,7 @@ void DisplayQt::setMaximumScale(int scale) {
 }
 
 void DisplayQt::framePosted() {
+	QMutexLocker locker(&m_layerMutex);
 	update();
 	const mColor* buffer = m_context->drawContext();
 	if (const_cast<const QImage&>(m_layers[VIDEO_LAYER_IMAGE]).bits() == reinterpret_cast<const uchar*>(buffer)) {
@@ -113,6 +114,7 @@ void DisplayQt::framePosted() {
 }
 
 void DisplayQt::resizeContext() {
+	QMutexLocker locker(&m_layerMutex);
 	if (!m_context) {
 		return;
 	}
@@ -126,12 +128,14 @@ void DisplayQt::resizeContext() {
 }
 
 void DisplayQt::setBackgroundImage(const QImage& image) {
+	QMutexLocker locker(&m_layerMutex);
 	m_layers[VIDEO_LAYER_BACKGROUND] = image;
 	redoBounds();
 	update();
 }
 
 void DisplayQt::paintEvent(QPaintEvent*) {
+	QMutexLocker locker(&m_layerMutex);
 	QPainter painter(this);
 	painter.fillRect(QRect(QPoint(), size()), Qt::black);
 	if (isFiltered()) {
@@ -147,7 +151,8 @@ void DisplayQt::paintEvent(QPaintEvent*) {
 	}
 	if (drawSize != m_cachedSize) {
 		m_cachedSize = drawSize;
-		emit contentSizeChanged(drawSize);
+		// Once the layers are free again: this can wait for the game, which can be waiting for them
+		QMetaObject::invokeMethod(this, "contentSizeChanged", Qt::QueuedConnection, Q_ARG(const QSize&, drawSize));
 	}
 	QSize usedSize = size();
 	QSize limitSize;
@@ -187,6 +192,24 @@ void DisplayQt::paintEvent(QPaintEvent*) {
 		if (m_layers[i].isNull()) {
 			continue;
 		}
+		if (i >= VIDEO_LAYER_FIRST_HD) {
+			painter.setOpacity(1);
+			painter.setRenderHint(QPainter::SmoothPixmapTransform);
+		}
+		if (i == VIDEO_LAYER_MOVIE) {
+			if (m_layerDims[i].width() <= 0) {
+				continue;
+			}
+			struct mSize image{m_layers[i].width(), m_layers[i].height()};
+			struct mRectangle fit;
+			VideoBackendFitImage(&image, width(), height(), &fit);
+			painter.save();
+			painter.resetTransform();
+			painter.fillRect(QRect(QPoint(), size()), Qt::black);
+			painter.drawImage(QRect(fit.x, fit.y, fit.width, fit.height), m_layers[i]);
+			painter.restore();
+			continue;
+		}
 
 		painter.drawImage(m_layerDims[i].translated(origin), m_layers[i]);
 	}
@@ -217,6 +240,7 @@ void DisplayQt::redoBounds() {
 }
 
 QSize DisplayQt::contentSize() const {
+	QMutexLocker locker(&m_layerMutex);
 	unsigned w, h;
 	VideoBackendGetFrameSize(&m_backend, &w, &h);
 	return {saturateCast<int>(w), saturateCast<int>(h)};
@@ -230,6 +254,7 @@ void DisplayQt::deinit(struct VideoBackend*) {
 
 void DisplayQt::setLayerDimensions(struct VideoBackend* v, enum VideoLayer layer, const struct mRectangle* dims) {
 	DisplayQt* self = static_cast<DisplayQt*>(v->user);
+	QMutexLocker locker(&self->m_layerMutex);
 	if (layer >= self->m_layerDims.size()) {
 		return;
 	}
@@ -238,6 +263,7 @@ void DisplayQt::setLayerDimensions(struct VideoBackend* v, enum VideoLayer layer
 
 void DisplayQt::layerDimensions(const struct VideoBackend* v, enum VideoLayer layer, struct mRectangle* dims) {
 	DisplayQt* self = static_cast<DisplayQt*>(v->user);
+	QMutexLocker locker(&self->m_layerMutex);
 	if (layer >= self->m_layerDims.size()) {
 		return;
 	}
@@ -259,6 +285,7 @@ void DisplayQt::contextResized(struct VideoBackend*, unsigned, unsigned, unsigne
 
 void DisplayQt::setImageSize(struct VideoBackend* v, enum VideoLayer layer, int w, int h) {
 	DisplayQt* self = static_cast<DisplayQt*>(v->user);
+	QMutexLocker locker(&self->m_layerMutex);
 	if (layer >= self->m_layers.size()) {
 		return;
 	}
@@ -267,6 +294,7 @@ void DisplayQt::setImageSize(struct VideoBackend* v, enum VideoLayer layer, int 
 
 void DisplayQt::imageSize(struct VideoBackend* v, enum VideoLayer layer, int* w, int* h) {
 	DisplayQt* self = static_cast<DisplayQt*>(v->user);
+	QMutexLocker locker(&self->m_layerMutex);
 	if (layer >= self->m_layers.size()) {
 		return;
 	}
@@ -276,6 +304,7 @@ void DisplayQt::imageSize(struct VideoBackend* v, enum VideoLayer layer, int* w,
 
 void DisplayQt::setImage(struct VideoBackend* v, enum VideoLayer layer, const void* frame) {
 	DisplayQt* self = static_cast<DisplayQt*>(v->user);
+	QMutexLocker locker(&self->m_layerMutex);
 	if (layer >= self->m_layers.size()) {
 		return;
 	}

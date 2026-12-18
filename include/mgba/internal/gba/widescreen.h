@@ -35,6 +35,25 @@ struct GBAWidescreen {
 	uint16_t bottom;
 };
 
+/* How the margins are drawn (mixes: doc/mixes.md). All zero is the usual way, from the
+ * GBA's own video state. A 64x64 map, as large as the GBA's largest, can stand in for a
+ * text background's map in the margins only; its entries are the GBA's. */
+enum GBAMarginLayer {
+	GBA_MARGIN_SHOW = 0,
+	GBA_MARGIN_HIDE,
+	GBA_MARGIN_MAP,
+};
+
+#define GBA_MARGIN_MAP_SIZE 64
+#define GBA_MARGIN_MAP_EMPTY 0xFFFF
+
+struct GBAMarginStyle {
+	bool black;     /* nothing but black */
+	bool hideObj;
+	uint8_t bg[4];  /* enum GBAMarginLayer */
+	uint16_t map[4][GBA_MARGIN_MAP_SIZE * GBA_MARGIN_MAP_SIZE];
+};
+
 /* Whether margins fit the limits above (all zero is valid: no widescreen). */
 bool GBAWidescreenIsValid(const struct GBAWidescreen*);
 static inline bool GBAWidescreenIsActive(const struct GBAWidescreen* ws) {

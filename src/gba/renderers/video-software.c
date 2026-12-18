@@ -111,6 +111,10 @@ void GBAVideoSoftwareRendererSetMargins(struct GBAVideoSoftwareRenderer* rendere
 // Takes new margins when a frame starts or the renderer resets. With threaded video, another
 // thread can be setting them meanwhile: margins that fail validation are left for later.
 static void _applyMargins(struct GBAVideoSoftwareRenderer* renderer) {
+	if (renderer->marginStyleDirty) {
+		renderer->marginStyleDirty = false;
+		memset(renderer->scanlineDirty, 0xFFFFFFFF, sizeof(renderer->scanlineDirty));
+	}
 	struct GBAWidescreen margins = renderer->nextMargins;
 	if (!memcmp(&margins, &renderer->margins, sizeof(margins)) || !GBAWidescreenIsValid(&margins)) {
 		return;
@@ -717,12 +721,69 @@ static void GBAVideoSoftwareRendererDrawScanline(struct GBAVideoRenderer* render
 	}
 }
 
+// Draws a background between start and end, with the margins' own way to show it, if any
+static void _drawBackground(struct GBAVideoSoftwareRenderer* softwareRenderer, struct GBAVideoSoftwareBackground* bg, int y,
+                            void (*draw)(struct GBAVideoSoftwareRenderer*, struct GBAVideoSoftwareBackground*, int)) {
+	uint8_t layer = softwareRenderer->marginStyle.bg[bg->index];
+	if (LIKELY(layer == GBA_MARGIN_SHOW)) {
+		draw(softwareRenderer, bg, y);
+		return;
+	}
+	int start = softwareRenderer->start;
+	int end = softwareRenderer->end;
+	int screenStart = softwareRenderer->margins.left;
+	int screenEnd = screenStart + GBA_VIDEO_HORIZONTAL_PIXELS;
+	if (y < 0 || y >= GBA_VIDEO_VERTICAL_PIXELS) {
+		// the whole line is in a margin
+		screenStart = end;
+		screenEnd = end;
+	}
+	softwareRenderer->start = start > screenStart ? start : screenStart;
+	softwareRenderer->end = end < screenEnd ? end : screenEnd;
+	if (softwareRenderer->start < softwareRenderer->end) {
+		draw(softwareRenderer, bg, y);
+	}
+	if (layer == GBA_MARGIN_MAP && draw == GBAVideoSoftwareRendererDrawBackgroundMode0) {
+		GBAVideoSoftwareRendererDrawMarginMap(softwareRenderer, bg, y, start, end < screenStart ? end : screenStart);
+		GBAVideoSoftwareRendererDrawMarginMap(softwareRenderer, bg, y, start > screenEnd ? start : screenEnd, end);
+	}
+	softwareRenderer->start = start;
+	softwareRenderer->end = end;
+}
+
+static void _hideMarginSprites(struct GBAVideoSoftwareRenderer* softwareRenderer, int y) {
+	bool outside = y < 0 || y >= GBA_VIDEO_VERTICAL_PIXELS;
+	int screenStart = softwareRenderer->margins.left;
+	int screenEnd = screenStart + GBA_VIDEO_HORIZONTAL_PIXELS;
+	int x;
+	for (x = 0; x < softwareRenderer->width; ++x) {
+		if (outside || x < screenStart || x >= screenEnd) {
+			softwareRenderer->spriteLayer[x] = FLAG_UNWRITTEN;
+		}
+	}
+}
+
+static void _blackMargins(struct GBAVideoSoftwareRenderer* softwareRenderer, mColor* row, int y) {
+	bool outside = y < 0 || y >= GBA_VIDEO_VERTICAL_PIXELS;
+	int screenStart = softwareRenderer->margins.left;
+	int screenEnd = screenStart + GBA_VIDEO_HORIZONTAL_PIXELS;
+	int x;
+	for (x = 0; x < softwareRenderer->width; ++x) {
+		if (outside || x < screenStart || x >= screenEnd) {
+			row[x] = M_COLOR_BLACK;
+		}
+	}
+}
+
 // Composes line y of the picture into row[]: 0 to 159 for the GBA's lines, outside that
 // for widescreen margins
 static void _composeLine(struct GBAVideoSoftwareRenderer* softwareRenderer, int y) {
 	GBAVideoSoftwareRendererPreprocessBuffer(softwareRenderer);
 	softwareRenderer->spriteCyclesRemaining = GBARegisterDISPCNTIsHblankIntervalFree(softwareRenderer->dispcnt) ? OBJ_HBLANK_FREE_LENGTH : OBJ_LENGTH;
 	int spriteLayers = GBAVideoSoftwareRendererPreprocessSpriteLayer(softwareRenderer, y);
+	if (UNLIKELY(softwareRenderer->marginStyle.hideObj)) {
+		_hideMarginSprites(softwareRenderer, y);
+	}
 
 	int w;
 	unsigned priority;
@@ -737,38 +798,38 @@ static void _composeLine(struct GBAVideoSoftwareRenderer* softwareRenderer, int 
 				GBAVideoSoftwareRendererPostprocessSprite(softwareRenderer, priority);
 			}
 			if (TEST_LAYER_ENABLED(0) && GBARegisterDISPCNTGetMode(softwareRenderer->dispcnt) < 2) {
-				GBAVideoSoftwareRendererDrawBackgroundMode0(softwareRenderer, &softwareRenderer->bg[0], y);
+				_drawBackground(softwareRenderer, &softwareRenderer->bg[0], y, GBAVideoSoftwareRendererDrawBackgroundMode0);
 			}
 			if (TEST_LAYER_ENABLED(1) && GBARegisterDISPCNTGetMode(softwareRenderer->dispcnt) < 2) {
-				GBAVideoSoftwareRendererDrawBackgroundMode0(softwareRenderer, &softwareRenderer->bg[1], y);
+				_drawBackground(softwareRenderer, &softwareRenderer->bg[1], y, GBAVideoSoftwareRendererDrawBackgroundMode0);
 			}
 			if (TEST_LAYER_ENABLED(2)) {
 				switch (GBARegisterDISPCNTGetMode(softwareRenderer->dispcnt)) {
 				case 0:
-					GBAVideoSoftwareRendererDrawBackgroundMode0(softwareRenderer, &softwareRenderer->bg[2], y);
+					_drawBackground(softwareRenderer, &softwareRenderer->bg[2], y, GBAVideoSoftwareRendererDrawBackgroundMode0);
 					break;
 				case 1:
 				case 2:
-					GBAVideoSoftwareRendererDrawBackgroundMode2(softwareRenderer, &softwareRenderer->bg[2], y);
+					_drawBackground(softwareRenderer, &softwareRenderer->bg[2], y, GBAVideoSoftwareRendererDrawBackgroundMode2);
 					break;
 				case 3:
-					GBAVideoSoftwareRendererDrawBackgroundMode3(softwareRenderer, &softwareRenderer->bg[2], y);
+					_drawBackground(softwareRenderer, &softwareRenderer->bg[2], y, GBAVideoSoftwareRendererDrawBackgroundMode3);
 					break;
 				case 4:
-					GBAVideoSoftwareRendererDrawBackgroundMode4(softwareRenderer, &softwareRenderer->bg[2], y);
+					_drawBackground(softwareRenderer, &softwareRenderer->bg[2], y, GBAVideoSoftwareRendererDrawBackgroundMode4);
 					break;
 				case 5:
-					GBAVideoSoftwareRendererDrawBackgroundMode5(softwareRenderer, &softwareRenderer->bg[2], y);
+					_drawBackground(softwareRenderer, &softwareRenderer->bg[2], y, GBAVideoSoftwareRendererDrawBackgroundMode5);
 					break;
 				}
 			}
 			if (TEST_LAYER_ENABLED(3)) {
 				switch (GBARegisterDISPCNTGetMode(softwareRenderer->dispcnt)) {
 				case 0:
-					GBAVideoSoftwareRendererDrawBackgroundMode0(softwareRenderer, &softwareRenderer->bg[3], y);
+					_drawBackground(softwareRenderer, &softwareRenderer->bg[3], y, GBAVideoSoftwareRendererDrawBackgroundMode0);
 					break;
 				case 2:
-					GBAVideoSoftwareRendererDrawBackgroundMode2(softwareRenderer, &softwareRenderer->bg[3], y);
+					_drawBackground(softwareRenderer, &softwareRenderer->bg[3], y, GBAVideoSoftwareRendererDrawBackgroundMode2);
 					break;
 				}
 			}
@@ -807,6 +868,9 @@ static void _outputLine(struct GBAVideoSoftwareRenderer* softwareRenderer, int y
 		memcpy(row, softwareRenderer->row, width * sizeof(*row));
 #endif
 	}
+	if (UNLIKELY(softwareRenderer->marginStyle.black)) {
+		_blackMargins(softwareRenderer, row, y);
+	}
 }
 
 // A line of forced blank
@@ -815,6 +879,9 @@ static void _blankLine(struct GBAVideoSoftwareRenderer* softwareRenderer, int y)
 	int x;
 	for (x = 0; x < softwareRenderer->width; ++x) {
 		row[x] = M_COLOR_WHITE;
+	}
+	if (UNLIKELY(softwareRenderer->marginStyle.black)) {
+		_blackMargins(softwareRenderer, row, y);
 	}
 }
 

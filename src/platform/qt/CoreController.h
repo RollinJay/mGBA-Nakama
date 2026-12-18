@@ -34,6 +34,7 @@
 #endif
 
 struct mCore;
+struct mMix;
 
 namespace QGBA {
 
@@ -82,6 +83,12 @@ public:
 	~CoreController();
 
 	mCoreThread* thread() { return &m_threadContext; }
+
+	// Puts a mix (doc/mixes.md) on the game in place of the last one, or none. The
+	// controller owns it from then on.
+	void setMix(mMix*);
+	mMix* mix() { return m_threadContext.mix; }
+	uint32_t crc32() const { return m_crc32; }
 
 	void setPath(const QString& path, const QString& base = {});
 	QString path() const { return m_path; }
@@ -230,6 +237,7 @@ signals:
 	void failed();
 	void frameAvailable();
 	void didReset();
+	void pictureSizeChanged();
 	void stateLoaded();
 	void rewound();
 
@@ -246,6 +254,8 @@ private:
 	void updateKeys();
 	int updateAutofire();
 	void finishFrame();
+	void setPictureBuffer();
+	void updatePictureSize();
 
 	void updatePlayerSave();
 
@@ -273,6 +283,7 @@ private:
 	bool m_showResetInfo = false;
 
 	QByteArray m_activeBuffer;
+	QSize m_bufferSize; // of the picture that m_activeBuffer is laid out for
 	QByteArray m_completeBuffer;
 	bool m_hwaccel = false;
 

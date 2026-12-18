@@ -225,6 +225,9 @@ struct GBACore {
 	// frontend can show them
 	struct GBAWidescreen widescreen;
 	bool widescreenAllowed;
+	// margins that are used instead, which the game is not told about
+	struct GBAWidescreen mixMargins;
+	bool hasMixMargins;
 	// where the GBA's screen is in the picture: inside the margins
 	struct mCoreScreenRegion screenRegion;
 };
@@ -275,8 +278,11 @@ static void _GBACoreUpdateWidescreen(struct mCore* core) {
 	if (enabled && gbacore->widescreenAllowed && !_GBACoreUsesGLRenderer(core)) {
 		active = gbacore->widescreen;
 	}
-	GBAVideoSoftwareRendererSetMargins(&gbacore->renderer, &active);
 	gba->widescreen = active;
+	if (gbacore->hasMixMargins && enabled && gbacore->widescreenAllowed && !_GBACoreUsesGLRenderer(core)) {
+		active = gbacore->mixMargins;
+	}
+	GBAVideoSoftwareRendererSetMargins(&gbacore->renderer, &active);
 	gbacore->screenRegion = _GBAScreenRegions[0];
 	gbacore->screenRegion.x = active.left;
 	gbacore->screenRegion.y = active.top;
@@ -289,6 +295,31 @@ void GBACoreAllowWidescreen(struct mCore* core, bool allow) {
 	struct GBACore* gbacore = (struct GBACore*) core;
 	gbacore->widescreenAllowed = allow;
 	_GBACoreUpdateWidescreen(core);
+}
+
+void GBACoreSetMargins(struct mCore* core, const struct GBAWidescreen* margins) {
+	if (core->platform(core) != mPLATFORM_GBA) {
+		return;
+	}
+	struct GBACore* gbacore = (struct GBACore*) core;
+	gbacore->hasMixMargins = margins && GBAWidescreenIsValid(margins);
+	if (gbacore->hasMixMargins) {
+		gbacore->mixMargins = *margins;
+	}
+	_GBACoreUpdateWidescreen(core);
+}
+
+struct GBAMarginStyle* GBACoreMarginStyle(struct mCore* core) {
+	if (core->platform(core) != mPLATFORM_GBA) {
+		return NULL;
+	}
+	return &((struct GBACore*) core)->renderer.marginStyle;
+}
+
+void GBACoreMarginStyleChanged(struct mCore* core) {
+	if (core->platform(core) == mPLATFORM_GBA) {
+		((struct GBACore*) core)->renderer.marginStyleDirty = true;
+	}
 }
 
 static void _GBACoreFindWidescreen(struct mCore* core) {
@@ -328,6 +359,7 @@ static bool _GBACoreInit(struct mCore* core) {
 	gbacore->memoryBlockType = -2;
 	memset(&gbacore->widescreen, 0, sizeof(gbacore->widescreen));
 	gbacore->widescreenAllowed = false;
+	gbacore->hasMixMargins = false;
 	gbacore->screenRegion = _GBAScreenRegions[0];
 
 	GBACreate(gba);
@@ -577,16 +609,16 @@ static void _GBACoreBaseVideoSize(const struct mCore* core, unsigned* width, uns
 
 static void _GBACoreCurrentVideoSize(const struct mCore* core, unsigned* width, unsigned* height) {
 	int scale = 1;
-#ifdef BUILD_GLES3
 	const struct GBACore* gbacore = (const struct GBACore*) core;
+#ifdef BUILD_GLES3
 	if (gbacore->glRenderer.outputTex != (unsigned) -1) {
 		scale = gbacore->glRenderer.scale;
 	}
-#else
-	UNUSED(core);
 #endif
 
-	const struct GBAWidescreen* margins = &((const struct GBA*) core->board)->widescreen;
+	// The ones that the game declares, or those of a mix. The renderer takes them when a
+	// frame starts, so that they are known from when the game is loaded.
+	const struct GBAWidescreen* margins = &gbacore->renderer.nextMargins;
 	*width = (margins->left + GBA_VIDEO_HORIZONTAL_PIXELS + margins->right) * scale;
 	*height = (margins->top + GBA_VIDEO_VERTICAL_PIXELS + margins->bottom) * scale;
 }

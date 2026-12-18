@@ -132,6 +132,9 @@ static void mGLContextResized(struct VideoBackend* v, unsigned w, unsigned h, un
 	glClearColor(0, 0, 0, 0);
 	glClear(GL_COLOR_BUFFER_BIT);
 	glViewport((w - drawW) / 2, (h - drawH) / 2, drawW, drawH);
+	struct mGLContext* context = (struct mGLContext*) v;
+	context->windowWidth = w;
+	context->windowHeight = h;
 }
 
 static void mGLContextClear(struct VideoBackend* v) {
@@ -150,7 +153,7 @@ static void _setFilter(struct VideoBackend* v) {
 	}
 }
 
-static void _setFrame(struct mRectangle* dims, struct mRectangle* frame) {
+static void _setFrame(const struct mRectangle* dims, const struct mSize* image, const struct mRectangle* frame) {
 	GLint viewport[4];
 	glGetIntegerv(GL_VIEWPORT, viewport);
 	glScissor(viewport[0] + (dims->x - frame->x) * viewport[2] / frame->width,
@@ -159,7 +162,10 @@ static void _setFrame(struct mRectangle* dims, struct mRectangle* frame) {
 	          dims->height * viewport[3] / frame->height);
 	glLoadIdentity();
 	glTranslatef(dims->x, dims->y, 0);
-	glScalef(toPow2(dims->width), toPow2(dims->height), 1);
+	// the image takes up only part of its texture, whose sides are powers of two
+	int width = image->width > 0 ? image->width : dims->width;
+	int height = image->height > 0 ? image->height : dims->height;
+	glScalef(toPow2(width) * (float) dims->width / width, toPow2(height) * (float) dims->height / height, 1);
 }
 
 static void _drawLayers(struct mGLContext* context, int start, int end) {
@@ -176,7 +182,31 @@ static void _drawLayers(struct mGLContext* context, int start, int end) {
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		glBindTexture(GL_TEXTURE_2D, context->layers[layer]);
 		_setFilter(&context->d);
-		_setFrame(&context->layerDims[layer], &frame);
+		if (layer >= VIDEO_LAYER_FIRST_HD) {
+			glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+			glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		}
+		if (layer == VIDEO_LAYER_MOVIE) {
+			GLint viewport[4];
+			glGetIntegerv(GL_VIEWPORT, viewport);
+			struct mRectangle fit;
+			const struct mSize* image = &context->imageSizes[layer];
+			VideoBackendFitImage(image, context->windowWidth, context->windowHeight, &fit);
+			glDisable(GL_SCISSOR_TEST);
+			glClearColor(0, 0, 0, 0);
+			glClear(GL_COLOR_BUFFER_BIT);
+			glEnable(GL_SCISSOR_TEST);
+			fit.y = context->windowHeight - fit.y - fit.height;
+			glScissor(fit.x, fit.y, fit.width, fit.height);
+			glViewport(fit.x, fit.y, fit.width, fit.height);
+			glLoadIdentity();
+			glTranslatef(frame.x, frame.y, 0);
+			glScalef(toPow2(image->width) * (float) frame.width / image->width, toPow2(image->height) * (float) frame.height / image->height, 1);
+			glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
+			glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+			continue;
+		}
+		_setFrame(&context->layerDims[layer], &context->imageSizes[layer], &frame);
 		glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
 	}
 }
@@ -184,6 +214,10 @@ static void _drawLayers(struct mGLContext* context, int start, int end) {
 void mGLContextDrawFrame(struct VideoBackend* v) {
 	struct mGLContext* context = (struct mGLContext*) v;
 	glEnable(GL_TEXTURE_2D);
+	// a movie may have been drawn outside of the viewport
+	glDisable(GL_SCISSOR_TEST);
+	glClearColor(0, 0, 0, 0);
+	glClear(GL_COLOR_BUFFER_BIT);
 	glEnable(GL_SCISSOR_TEST);
 	glEnableClientState(GL_TEXTURE_COORD_ARRAY);
 	glEnableClientState(GL_VERTEX_ARRAY);
@@ -198,7 +232,7 @@ void mGLContextDrawFrame(struct VideoBackend* v) {
 
 	_drawLayers(context, 0, VIDEO_LAYER_IMAGE);
 
-	_setFrame(&context->layerDims[VIDEO_LAYER_IMAGE], &frame);
+	_setFrame(&context->layerDims[VIDEO_LAYER_IMAGE], &context->imageSizes[VIDEO_LAYER_IMAGE], &frame);
 	glDisable(GL_BLEND);
 	if (v->interframeBlending) {
 		glBindTexture(GL_TEXTURE_2D, context->tex[context->activeTex ^ 1]);

@@ -5,18 +5,23 @@
  * through a Nakama server (or joins the one that a launcher found, from NETPLAY_CONNECT),
  * opens the direct connections and plays the profile under GekkoNet with scripted keys,
  * like `mgba-netplay-test -m peer` but over the whole online path.
- * tools/netplay/run_online_test.sh runs several of them against a server. */
+ * tools/netplay/run_online_test.sh runs several of them against a server.
+ * With --stress it needs no server: it plays every player itself and runs every frame several
+ * times over, as after late keys. --mix puts a mix (doc/mixes.md) on the local player's game,
+ * whose frames must stay the same. */
 #include "NetplayRunner.h"
 
 #include <MatchSession.h>
 #include <PeerLinks.h>
 
 #include <mgba/core/log.h>
+#include <mgba/feature/mix.h>
 #include <mgba/feature/netplay.h>
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QTimer>
 
 #include <cstdio>
@@ -69,6 +74,9 @@ int main(int argc, char** argv) {
 	parser.addOption({ "region", "region to look for players in first", "id" });
 	parser.addOption({ "open", "look for players worldwide from the start" });
 	parser.addOption({ "timeout", "seconds before giving up", "s", "180" });
+	parser.addOption({ "stress", "play all players here under rollback" });
+	parser.addOption({ "mix", "folder of a mix for the local player", "dir" });
+	parser.addOption({ "sound", "write what the local player hears (48 kHz stereo)", "file" });
 	parser.addOption({ "identity", "print the profile's identity and exit" });
 	parser.process(app);
 	mLogSetDefaultLogger(&s_logger);
@@ -104,6 +112,48 @@ int main(int argc, char** argv) {
 	QString name = fromLauncher ? launch.players.value(launch.self).name : parser.value("name");
 	uint32_t seed = parser.value("seed").toUInt();
 	int frames = parser.value("frames").toInt();
+
+	QString mixPath = parser.value("mix");
+	auto openMix = [mixPath](mCore*, uint32_t) -> mMix* {
+		mMixOptions options{};
+		options.online = true;
+		return mixPath.isEmpty() ? nullptr : mMixOpen(mixPath.toUtf8().constData(), &options);
+	};
+
+	if (parser.isSet("stress")) {
+		NetplayRunner::Options options;
+		options.profilePath = profilePath;
+		options.mode = NetplayRunner::Mode::StressTest;
+		options.playIntro = true;
+		options.maxFrames = frames;
+		options.bot = [seed](int player, int n) { return bot(seed, player + 1, n); };
+		options.tracePath = parser.value("trace");
+		options.openMix = openMix;
+		NetplayRunner stress(options);
+		QFile sound(parser.value("sound"));
+		if (parser.isSet("sound")) {
+			sound.open(QIODevice::WriteOnly | QIODevice::Truncate);
+		}
+		stress.start();
+		while (true) {
+			bool done = stress.wait(10);
+			int16_t samples[2 * 2048];
+			while (size_t count = stress.readAudio(samples, 2048)) {
+				if (sound.isOpen()) {
+					sound.write(reinterpret_cast<const char*>(samples), qint64(count * 4));
+				}
+			}
+			if (done) {
+				break;
+			}
+		}
+		NetplayRunner::Stats st = stress.stats();
+		int width, height;
+		stress.videoSize(stress.localGba(), &width, &height);
+		printf("mode stress profile %s: session %d frames, rollbacks %d, desyncs %d, final checksum %08x, picture %dx%d\n",
+		       profile.name, st.frame + 1, st.rollbacks, st.desyncs, st.checksum, width, height);
+		return st.desyncs || st.frame + 1 < frames ? 2 : 0;
+	}
 
 	MatchSession session;
 	std::unique_ptr<NetplayRunner> runner;
@@ -141,6 +191,7 @@ int main(int argc, char** argv) {
 		options.maxFrames = frames;
 		options.bot = [seed](int player, int n) { return bot(seed, player + 1, n); };
 		options.tracePath = parser.value("trace");
+		options.openMix = openMix;
 		runner.reset(new NetplayRunner(options));
 		QObject::connect(runner.get(), &NetplayRunner::linked, &session, [&](bool ok, const QString& error) {
 			session.setLinked(ok, error);

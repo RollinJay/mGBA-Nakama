@@ -3,6 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 #include "NetplayView.h"
 
+#include "MixLayers.h"
+
 #include <QPainter>
 #include <QtMath>
 
@@ -85,4 +87,7 @@ void NetplayView::paintEvent(QPaintEvent*) {
 		return;
 	}
 	painter.drawImage(target, m_image);
+	if (m_layers) {
+		m_layers->paint(&painter, area, target, scale);
+	}
 }

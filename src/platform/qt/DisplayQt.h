@@ -8,6 +8,7 @@
 #include "Display.h"
 
 #include <QImage>
+#include <QRecursiveMutex>
 #include <QTimer>
 
 #include <mgba/feature/video-backend.h>
@@ -64,6 +65,8 @@ private:
 	static void setImage(struct VideoBackend*, enum VideoLayer, const void* frame);
 	static void drawFrame(struct VideoBackend*);
 
+	// Scripts and mixes change the layers on the thread that runs the game
+	mutable QRecursiveMutex m_layerMutex;
 	VideoBackend m_backend{};
 	std::array<QRect, VIDEO_LAYER_MAX> m_layerDims;
 	std::array<QImage, VIDEO_LAYER_MAX> m_layers;

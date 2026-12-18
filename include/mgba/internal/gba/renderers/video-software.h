@@ -49,6 +49,7 @@ struct GBAVideoSoftwareBackground {
 	int32_t offsetX;
 	int32_t offsetY;
 	bool highlight;
+	bool fixedMap; // the tiles come from mapCache, not from VRAM
 };
 
 enum {
@@ -161,6 +162,8 @@ struct GBAVideoSoftwareRenderer {
 	struct GBAWidescreen margins;
 	struct GBAWidescreen nextMargins;
 	int width;
+	struct GBAMarginStyle marginStyle;
+	bool marginStyleDirty; // takes effect when a frame starts
 };
 
 void GBAVideoSoftwareRendererCreate(struct GBAVideoSoftwareRenderer* renderer);

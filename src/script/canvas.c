@@ -9,6 +9,9 @@
 #include <mgba/script/base.h>
 #include <mgba-util/image.h>
 
+// The ones that are drawn at the emulated screen's resolution, then those at the window's
+#define CANVAS_LAYERS (VIDEO_LAYER_OVERLAY_COUNT + VIDEO_LAYER_HD_COUNT)
+
 struct mScriptCanvasContext;
 struct mScriptCanvasLayer {
 	struct VideoBackend* backend;
@@ -17,6 +20,8 @@ struct mScriptCanvasLayer {
 	int x;
 	int y;
 	unsigned scale;
+	int width; // on the canvas, 0 for that of the image
+	int height;
 	bool dirty;
 	bool sizeDirty;
 	bool dimsDirty;
@@ -24,7 +29,7 @@ struct mScriptCanvasLayer {
 };
 
 struct mScriptCanvasContext {
-	struct mScriptCanvasLayer overlays[VIDEO_LAYER_OVERLAY_COUNT];
+	struct mScriptCanvasLayer overlays[CANVAS_LAYERS];
 	struct VideoBackend* backend;
 	struct mScriptContext* context;
 	uint32_t frameCbid;
@@ -37,15 +42,15 @@ mSCRIPT_DECLARE_STRUCT(mScriptCanvasLayer);
 static void mScriptCanvasLayerDestroy(struct mScriptCanvasLayer* layer);
 static void mScriptCanvasLayerUpdate(struct mScriptCanvasLayer* layer);
 
-static int _getNextAvailableOverlay(struct mScriptCanvasContext* context) {
+static int _getNextAvailableOverlay(struct mScriptCanvasContext* context, size_t start, size_t end) {
 	if (!context->backend) {
 		return -1;
 	}
 	size_t i;
-	for (i = 0; i < VIDEO_LAYER_OVERLAY_COUNT; ++i) {
+	for (i = start; i < end; ++i) {
 		int w = -1, h = -1;
-		context->backend->imageSize(context->backend, VIDEO_LAYER_OVERLAY0 + i, &w, &h);
-		if (w <= 0 && h <= 0) {
+		context->backend->imageSize(context->backend, context->overlays[i].layer, &w, &h);
+		if (w <= 0 && h <= 0 && !context->overlays[i].image) {
 			return i;
 		}
 	}
@@ -54,7 +59,7 @@ static int _getNextAvailableOverlay(struct mScriptCanvasContext* context) {
 
 static void mScriptCanvasContextDeinit(struct mScriptCanvasContext* context) {
 	size_t i;
-	for (i = 0; i < VIDEO_LAYER_OVERLAY_COUNT; ++i) {
+	for (i = 0; i < CANVAS_LAYERS; ++i) {
 		if (context->overlays[i].image) {
 			mScriptCanvasLayerDestroy(&context->overlays[i]);
 		}
@@ -69,7 +74,7 @@ void mScriptCanvasUpdateBackend(struct mScriptContext* context, struct VideoBack
 	struct mScriptCanvasContext* canvas = value->value.opaque;
 	canvas->backend = backend;
 	size_t i;
-	for (i = 0; i < VIDEO_LAYER_OVERLAY_COUNT; ++i) {
+	for (i = 0; i < CANVAS_LAYERS; ++i) {
 		struct mScriptCanvasLayer* layer = &canvas->overlays[i];
 		layer->backend = backend;
 		layer->dirty = true;
@@ -90,14 +95,14 @@ void mScriptCanvasSetInternalScale(struct mScriptContext* context, unsigned scal
 	}
 	canvas->scale = scale;
 	size_t i;
-	for (i = 0; i < VIDEO_LAYER_OVERLAY_COUNT; ++i) {
+	for (i = 0; i < CANVAS_LAYERS; ++i) {
 		canvas->overlays[i].scale = scale;
 	}
 }
 
 static void _mScriptCanvasUpdate(struct mScriptCanvasContext* canvas) {
 	size_t i;
-	for (i = 0; i < VIDEO_LAYER_OVERLAY_COUNT; ++i) {
+	for (i = 0; i < CANVAS_LAYERS; ++i) {
 		mScriptCanvasLayerUpdate(&canvas->overlays[i]);
 	}
 }
@@ -147,11 +152,11 @@ void mScriptCanvasUpdate(struct mScriptContext* context) {
 	_mScriptCanvasUpdate(canvas);
 }
 
-static struct mScriptValue* mScriptCanvasLayerCreate(struct mScriptCanvasContext* context, int w, int h) {
+static struct mScriptValue* _createLayer(struct mScriptCanvasContext* context, int w, int h, size_t start, size_t end) {
 	if (w <= 0 || h <= 0) {
 		return NULL;
 	}
-	int next = _getNextAvailableOverlay(context);
+	int next = _getNextAvailableOverlay(context, start, end);
 	if (next < 0) {
 		return NULL;
 	}
@@ -166,11 +171,21 @@ static struct mScriptValue* mScriptCanvasLayerCreate(struct mScriptCanvasContext
 	layer->sizeDirty = true;
 	layer->contentsDirty = true;
 	layer->scale = context->scale;
+	layer->width = 0;
+	layer->height = 0;
 	mScriptCanvasLayerUpdate(layer);
 
 	struct mScriptValue* value = mScriptValueAlloc(mSCRIPT_TYPE_MS_S(mScriptCanvasLayer));
 	value->value.opaque = layer;
 	return value;
+}
+
+static struct mScriptValue* mScriptCanvasLayerCreate(struct mScriptCanvasContext* context, int w, int h) {
+	return _createLayer(context, w, h, 0, VIDEO_LAYER_OVERLAY_COUNT);
+}
+
+static struct mScriptValue* mScriptCanvasHDLayerCreate(struct mScriptCanvasContext* context, int w, int h) {
+	return _createLayer(context, w, h, VIDEO_LAYER_OVERLAY_COUNT, CANVAS_LAYERS);
 }
 
 static void mScriptCanvasLayerDestroy(struct mScriptCanvasLayer* layer) {
@@ -199,8 +214,8 @@ static void mScriptCanvasLayerUpdate(struct mScriptCanvasLayer* layer) {
 		struct mRectangle frame = {
 			.x = layer->x * layer->scale,
 			.y = layer->y * layer->scale,
-			.width = layer->image->width * layer->scale,
-			.height = layer->image->height * layer->scale,
+			.width = (layer->width > 0 ? layer->width : (int) layer->image->width) * layer->scale,
+			.height = (layer->height > 0 ? layer->height : (int) layer->image->height) * layer->scale,
 		};
 		backend->setLayerDimensions(backend, layer->layer, &frame);
 		layer->dimsDirty = false;
@@ -220,6 +235,13 @@ static void mScriptCanvasLayerSetPosition(struct mScriptCanvasLayer* layer, int3
 	layer->dirty = true;
 }
 
+static void mScriptCanvasLayerSetSize(struct mScriptCanvasLayer* layer, int32_t w, int32_t h) {
+	layer->width = w;
+	layer->height = h;
+	layer->dimsDirty = true;
+	layer->dirty = true;
+}
+
 static void mScriptCanvasLayerInvalidate(struct mScriptCanvasLayer* layer) {
 	layer->contentsDirty = true;
 	layer->dirty = true;
@@ -229,8 +251,8 @@ void mScriptContextAttachCanvas(struct mScriptContext* context) {
 	struct mScriptCanvasContext* canvas = calloc(1, sizeof(*canvas));
 	canvas->scale = 1;
 	size_t i;
-	for (i = 0; i < VIDEO_LAYER_OVERLAY_COUNT; ++i) {
-		canvas->overlays[i].layer = VIDEO_LAYER_OVERLAY0 + i;
+	for (i = 0; i < CANVAS_LAYERS; ++i) {
+		canvas->overlays[i].layer = i < VIDEO_LAYER_OVERLAY_COUNT ? VIDEO_LAYER_OVERLAY0 + i : VIDEO_LAYER_HD0 + i - VIDEO_LAYER_OVERLAY_COUNT;
 	}
 	struct mScriptValue* value = mScriptValueAlloc(mSCRIPT_TYPE_MS_S(mScriptCanvasContext));
 	value->flags = mSCRIPT_VALUE_FLAG_FREE_BUFFER;
@@ -247,6 +269,7 @@ void mScriptContextAttachCanvas(struct mScriptContext* context) {
 
 mSCRIPT_DECLARE_STRUCT_VOID_METHOD(mScriptCanvasContext, _deinit, mScriptCanvasContextDeinit, 0);
 mSCRIPT_DECLARE_STRUCT_METHOD(mScriptCanvasContext, W(mScriptCanvasLayer), newLayer, mScriptCanvasLayerCreate, 2, S32, width, S32, height);
+mSCRIPT_DECLARE_STRUCT_METHOD(mScriptCanvasContext, W(mScriptCanvasLayer), newHDLayer, mScriptCanvasHDLayerCreate, 2, S32, width, S32, height);
 mSCRIPT_DECLARE_STRUCT_VOID_METHOD(mScriptCanvasContext, update, _mScriptCanvasUpdate, 0);
 mSCRIPT_DECLARE_STRUCT_METHOD(mScriptCanvasContext, U32, width, _mScriptCanvasWidth, 0);
 mSCRIPT_DECLARE_STRUCT_METHOD(mScriptCanvasContext, U32, height, _mScriptCanvasHeight, 0);
@@ -260,6 +283,11 @@ mSCRIPT_DEFINE_STRUCT(mScriptCanvasContext)
 	mSCRIPT_DEFINE_STRUCT_DEINIT(mScriptCanvasContext)
 	mSCRIPT_DEFINE_DOCSTRING("Create a new layer of a given size. If multiple layers overlap, the most recently created one takes priority.")
 	mSCRIPT_DEFINE_STRUCT_METHOD(mScriptCanvasContext, newLayer)
+	mSCRIPT_DEFINE_DOCSTRING(
+		"Create a new layer of a given size that is drawn at the full resolution of the window, on top of the others. "
+		"Use struct::mScriptCanvasLayer.setSize to say how large it is on the canvas."
+	)
+	mSCRIPT_DEFINE_STRUCT_METHOD(mScriptCanvasContext, newHDLayer)
 	mSCRIPT_DEFINE_DOCSTRING("Update all layers marked as having pending changes")
 	mSCRIPT_DEFINE_STRUCT_METHOD(mScriptCanvasContext, update)
 	mSCRIPT_DEFINE_DOCSTRING("Get the width of the canvas")
@@ -274,6 +302,7 @@ mSCRIPT_DEFINE_END;
 
 mSCRIPT_DECLARE_STRUCT_VOID_METHOD(mScriptCanvasLayer, update, mScriptCanvasLayerInvalidate, 0);
 mSCRIPT_DECLARE_STRUCT_VOID_METHOD(mScriptCanvasLayer, setPosition, mScriptCanvasLayerSetPosition, 2, S32, x, S32, y);
+mSCRIPT_DECLARE_STRUCT_VOID_METHOD(mScriptCanvasLayer, setSize, mScriptCanvasLayerSetSize, 2, S32, width, S32, height);
 
 mSCRIPT_DEFINE_STRUCT(mScriptCanvasLayer)
 	mSCRIPT_DEFINE_CLASS_DOCSTRING(
@@ -283,6 +312,8 @@ mSCRIPT_DEFINE_STRUCT(mScriptCanvasLayer)
 	mSCRIPT_DEFINE_STRUCT_METHOD(mScriptCanvasLayer, update)
 	mSCRIPT_DEFINE_DOCSTRING("Set the position of the layer in the canvas")
 	mSCRIPT_DEFINE_STRUCT_METHOD(mScriptCanvasLayer, setPosition)
+	mSCRIPT_DEFINE_DOCSTRING("Set how large the layer is on the canvas, stretching the image. 0 by 0 is the size of the image")
+	mSCRIPT_DEFINE_STRUCT_METHOD(mScriptCanvasLayer, setSize)
 	mSCRIPT_DEFINE_DOCSTRING("The image that has the pixel contents of the image")
 	mSCRIPT_DEFINE_STRUCT_MEMBER(mScriptCanvasLayer, PS(mImage), image)
 	mSCRIPT_DEFINE_DOCSTRING("The current x (horizontal) position of this layer")

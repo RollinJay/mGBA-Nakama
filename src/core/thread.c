@@ -11,6 +11,10 @@
 #include <mgba/core/scripting.h>
 #endif
 #include <mgba/core/serialize.h>
+#ifndef MINIMAL_CORE
+#include <mgba/feature/mix.h>
+#include <mgba-util/audio-buffer.h>
+#endif
 #include <mgba-util/patch.h>
 #include <mgba-util/vfs.h>
 
@@ -173,6 +177,30 @@ void _frameEnded(void* context) {
 	}
 }
 
+#ifndef MINIMAL_CORE
+// Shows one frame of a mix's video in place of running the game for a frame
+static bool _holdGame(struct mCoreThread* thread) {
+	if (!thread->mix || !mMixHoldsGame(thread->mix)) {
+		return false;
+	}
+	int16_t samples[2 * 4096];
+	size_t count = mMixHoldFrame(thread->mix, samples, 4096);
+	struct mCoreSync* sync = &thread->impl->sync;
+	struct mAudioBuffer* buffer = thread->core->getAudioBuffer(thread->core);
+	size_t done = 0;
+	while (done < count) {
+		size_t chunk = count - done < 16 ? count - done : 16;
+		mCoreSyncLockAudio(sync);
+		mAudioBufferWrite(buffer, &samples[done * 2], chunk);
+		mCoreSyncProduceAudio(sync, buffer);
+		done += chunk;
+	}
+	_frameEnded(thread);
+	mCoreSyncPostFrame(sync);
+	return true;
+}
+#endif
+
 void _crashed(void* context) {
 	struct mCoreThread* thread = context;
 	if (!thread) {
@@ -262,6 +290,11 @@ static THREAD_ENTRY _mCoreThreadRun(void* context) {
 		mScriptContextTriggerCallback(scriptContext, "start", NULL);
 	}
 #endif
+#ifndef MINIMAL_CORE
+	if (threadContext->mix) {
+		mMixStarted(threadContext->mix);
+	}
+#endif
 
 	core->reset(core);
 	threadContext->impl->core = core;
@@ -280,6 +313,11 @@ static THREAD_ENTRY _mCoreThreadRun(void* context) {
 		mScriptContextTriggerCallback(scriptContext, "reset", NULL);
 	}
 #endif
+#ifndef MINIMAL_CORE
+	if (threadContext->mix) {
+		mMixReset(threadContext->mix);
+	}
+#endif
 
 	struct mCoreThreadInternal* impl = threadContext->impl;
 	bool wasPaused = false;
@@ -292,7 +330,12 @@ static THREAD_ENTRY _mCoreThreadRun(void* context) {
 		if (debugger) {
 			while (impl->state == mTHREAD_RUNNING) {
 				MutexUnlock(&impl->stateMutex);
-				mDebuggerRun(debugger);
+#ifndef MINIMAL_CORE
+				if (!_holdGame(threadContext))
+#endif
+				{
+					mDebuggerRun(debugger);
+				}
 				MutexLock(&impl->stateMutex);
 				if (debugger->state == DEBUGGER_SHUTDOWN) {
 					_changeState(impl, mTHREAD_EXITING);
@@ -303,7 +346,12 @@ static THREAD_ENTRY _mCoreThreadRun(void* context) {
 		{
 			while (impl->state == mTHREAD_RUNNING) {
 				MutexUnlock(&impl->stateMutex);
-				core->runLoop(core);
+#ifndef MINIMAL_CORE
+				if (!_holdGame(threadContext))
+#endif
+				{
+					core->runLoop(core);
+				}
 				MutexLock(&impl->stateMutex);
 			}
 		}
@@ -385,6 +433,11 @@ static THREAD_ENTRY _mCoreThreadRun(void* context) {
 				mScriptContextTriggerCallback(scriptContext, "reset", NULL);
 			}
 #endif
+#ifndef MINIMAL_CORE
+			if (threadContext->mix) {
+				mMixReset(threadContext->mix);
+			}
+#endif
 		}
 		if (pendingRequests & mTHREAD_REQ_RUN_ON) {
 			if (threadContext->run) {
@@ -404,6 +457,11 @@ static THREAD_ENTRY _mCoreThreadRun(void* context) {
 		 mCoreRewindContextDeinit(&impl->rewind);
 	}
 
+#ifndef MINIMAL_CORE
+	if (threadContext->mix) {
+		mMixStopped(threadContext->mix);
+	}
+#endif
 	if (threadContext->cleanCallback) {
 		threadContext->cleanCallback(threadContext);
 	}

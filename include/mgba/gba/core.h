@@ -17,6 +17,16 @@ struct mCore* GBACoreCreate(void);
  * currentVideoSize() after loading the ROM and follows its changes; off by default. Call it
  * after init(). */
 void GBACoreAllowWidescreen(struct mCore* core, bool allow);
+/* Margins for a game that declares none (mixes: doc/mixes.md), or NULL for the game's own.
+ * They are subject to the same option and frontend. The game cannot tell: its registers
+ * keep saying what it declared. */
+struct GBAWidescreen;
+void GBACoreSetMargins(struct mCore* core, const struct GBAWidescreen* margins);
+/* How the margins are drawn: change it, then call GBACoreMarginStyleChanged(). NULL when
+ * the core is not a GBA. */
+struct GBAMarginStyle;
+struct GBAMarginStyle* GBACoreMarginStyle(struct mCore* core);
+void GBACoreMarginStyleChanged(struct mCore* core);
 #ifndef MINIMAL_CORE
 struct mCore* GBAVideoLogPlayerCreate(void);
 #endif

@@ -41,6 +41,7 @@ class GDBController;
 class GIFView;
 class LibraryController;
 class LogView;
+class MixController;
 class OverrideView;
 class SensorView;
 class ShaderSelector;
@@ -258,6 +259,8 @@ private:
 	bool m_minimizedMute = false;
 	bool m_multiActive = true;
 	int m_playerId;
+
+	MixController* m_mixes;
 
 	QPointer<OverrideView> m_overrideView;
 	QPointer<SensorView> m_sensorView;

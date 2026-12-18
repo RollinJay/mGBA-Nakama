@@ -27,6 +27,7 @@ struct mThreadLogger {
 #ifdef ENABLE_SCRIPTING
 struct mScriptContext;
 #endif
+struct mMix;
 struct mCoreThreadInternal;
 struct mCoreThread {
 	// Input
@@ -46,6 +47,7 @@ struct mCoreThread {
 #ifdef ENABLE_SCRIPTING
 	struct mScriptContext* scriptContext;
 #endif
+	struct mMix* mix;
 
 	struct mCoreThreadInternal* impl;
 };

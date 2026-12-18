@@ -94,6 +94,14 @@ struct GBALinkMachine {
 
 /* ---- helpers ------------------------------------------------------------------- */
 
+/* Margins change when the GBA's next frame starts, so that the last lines of the one before can
+ * still be of another size. The buffer has room for the largest picture. */
+static mColor* _allocPicture(unsigned w, unsigned h) {
+	size_t pixels = (size_t) w * h;
+	size_t most = (size_t) GBA_WIDESCREEN_MAX_WIDTH * GBA_WIDESCREEN_MAX_HEIGHT;
+	return calloc(pixels > most ? pixels : most, sizeof(mColor));
+}
+
 static inline uint32_t _now(const struct GBALinkNode* nd) {
 	return (uint32_t) mTimingCurrentTime(&nd->gba->timing);
 }
@@ -557,7 +565,7 @@ static bool _openNode(struct GBALinkMachine* m, int i, const struct GBALinkMachi
 	}
 	unsigned w, h;
 	core->currentVideoSize(core, &w, &h);   /* after loading: the ROM can declare margins */
-	nd->fb = calloc((size_t) w * h, sizeof(mColor));
+	nd->fb = _allocPicture(w, h);
 	nd->width = w;
 	nd->height = h;
 	core->setVideoBuffer(core, nd->fb, w);
@@ -923,6 +931,25 @@ struct mCore* GBALinkMachineCore(struct GBALinkMachine* m, int gba) {
 
 const mColor* GBALinkMachineFramebuffer(const struct GBALinkMachine* m, int gba) {
 	return m->node[gba].fb;
+}
+
+bool GBALinkMachineUpdateVideoSize(struct GBALinkMachine* m, int gba) {
+	struct GBALinkNode* nd = &m->node[gba];
+	unsigned w, h;
+	nd->core->currentVideoSize(nd->core, &w, &h);
+	if (w == nd->width && h == nd->height) {
+		return false;
+	}
+	mColor* fb = _allocPicture(w, h);
+	if (!fb) {
+		return false;
+	}
+	nd->core->setVideoBuffer(nd->core, fb, w);
+	free(nd->fb);
+	nd->fb = fb;
+	nd->width = w;
+	nd->height = h;
+	return true;
 }
 
 void GBALinkMachineVideoSize(const struct GBALinkMachine* m, int gba, unsigned* width, unsigned* height) {

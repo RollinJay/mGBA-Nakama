@@ -10,7 +10,7 @@ mLOG_DEFINE_CATEGORY(VIDEO, "Video backend", "video");
 void VideoBackendGetFrame(const struct VideoBackend* v, struct mRectangle* frame) {
 	memset(frame, 0, sizeof(*frame));
 	int i;
-	for (i = 0; i < VIDEO_LAYER_MAX; ++i) {
+	for (i = 0; i < VIDEO_LAYER_FIRST_HD; ++i) {
 		struct mRectangle dims;
 		v->layerDimensions(v, i, &dims);
 		mRectangleUnion(frame, &dims);
@@ -42,4 +42,18 @@ void VideoBackendRecenter(struct VideoBackend* v, unsigned scale) {
 		mRectangleCenter(&frame, &dims);
 		v->setLayerDimensions(v, centeredLayers[i], &dims);
 	}
+}
+
+void VideoBackendFitImage(const struct mSize* image, int width, int height, struct mRectangle* out) {
+	out->width = width;
+	out->height = height;
+	if (image->width > 0 && image->height > 0) {
+		if ((int64_t) width * image->height > (int64_t) height * image->width) {
+			out->width = (int64_t) height * image->width / image->height;
+		} else {
+			out->height = (int64_t) width * image->height / image->width;
+		}
+	}
+	out->x = (width - out->width) / 2;
+	out->y = (height - out->height) / 2;
 }

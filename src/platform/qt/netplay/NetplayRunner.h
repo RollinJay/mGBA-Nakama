@@ -16,7 +16,10 @@
 #include <mgba-util/audio-buffer.h>
 
 struct GBALinkMachine;
+struct VideoBackend;
+struct mCore;
 struct mLogger;
+struct mMix;
 struct mNetplayProfile;
 struct mNetplaySession;
 
@@ -51,6 +54,9 @@ public:
 		int maxFrames = 0;                   // stop after this many session frames (tests)
 		std::function<uint16_t(int player, int frame)> bot;   // scripted keys (tests)
 		QString tracePath;                   // tests: per-frame checksum and keys
+		/* Opens the player's mix for a GBA's game (doc/mixes.md), or returns null. On the thread. */
+		std::function<mMix*(mCore*, uint32_t crc32)> openMix;
+		VideoBackend* mixBackend = nullptr;  // what the mix draws on; outlives the thread
 		mLogger* logger = nullptr;           // receives the GBAs' log messages; outlives the thread
 	};
 
@@ -100,6 +106,7 @@ protected:
 	void run() override;
 
 private:
+	static void beforeFrame(mNetplaySession*, bool shown, void* context);
 	static void onFrame(mNetplaySession*, bool shown, void* context);
 	bool waitForLinks(QString* error);
 	QString runSession();
@@ -115,12 +122,15 @@ private:
 	std::atomic<int> m_videoWidth[kMaxGBAs] {};
 	std::atomic<int> m_videoHeight[kMaxGBAs] {};
 	GBALinkMachine* m_machine = nullptr;
+	mMix* m_mix = nullptr;
 
 	mutable QMutex m_lock;   // guards the pictures, the stats and the audio buffer
 	std::vector<std::vector<uint32_t>> m_pictures;
 	Stats m_stats;
 	mAudioBuffer m_audio;
 	int m_pendingResim = 0;
+	std::vector<int16_t> m_heldAudio;   // heard samples that still wait in the GBA's buffer, during re-simulation
+	bool m_holdsAudio = false;
 };
 
 }

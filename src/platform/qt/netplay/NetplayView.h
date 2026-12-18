@@ -10,6 +10,8 @@
 
 namespace QGBA {
 
+class MixLayers;
+
 /* One GBA picture, scaled by the largest whole number that fits (or shrunk to fit when
  * even the picture's own size does not) and centered, with an optional caption above it
  * (the player's number and name). */
@@ -25,6 +27,8 @@ public:
 	void setVideoSize(int width, int height);
 	void setCaption(const QString&);
 	void setPlaceholder(const QString&);
+	/* Drawn over the picture; not owned. */
+	void setLayers(const MixLayers* layers) { m_layers = layers; }
 	QSize sizeHint() const override;
 	QSize minimumSizeHint() const override;
 
@@ -37,6 +41,7 @@ private:
 	QImage m_image;
 	QString m_caption;
 	QString m_placeholder;
+	const MixLayers* m_layers = nullptr;
 };
 
 }

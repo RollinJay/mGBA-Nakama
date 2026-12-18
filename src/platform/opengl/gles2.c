@@ -175,6 +175,7 @@ static void mGLES2ContextInit(struct VideoBackend* v, WHandle handle) {
 	mGLES2ShaderInit(&context->finalShader, NULL, NULL, 0, 0, false, false, NULL, 0);
 	mGLES2ShaderInit(&context->interframeShader, NULL, _interframeFragmentShader, -1, -1, false, false, NULL, 0);
 	mGLES2ShaderInit(&context->overlayShader, _vertexShader, _thruFragmentShader, -1, -1, false, false, NULL, 0);
+	mGLES2ShaderInit(&context->hdShader, _vertexShader, _thruFragmentShader, 0, 0, false, false, NULL, 0);
 
 #ifdef BUILD_GLES3
 	if (context->initialShader.vao != (GLuint) -1) {
@@ -185,6 +186,8 @@ static void mGLES2ContextInit(struct VideoBackend* v, WHandle handle) {
 		glBindVertexArray(context->interframeShader.vao);
 		glBindBuffer(GL_ARRAY_BUFFER, context->vbo);
 		glBindVertexArray(context->overlayShader.vao);
+		glBindBuffer(GL_ARRAY_BUFFER, context->vbo);
+		glBindVertexArray(context->hdShader.vao);
 		glBindBuffer(GL_ARRAY_BUFFER, context->vbo);
 		glBindVertexArray(0);
 	}
@@ -199,6 +202,13 @@ static void mGLES2ContextInit(struct VideoBackend* v, WHandle handle) {
 	glDeleteTextures(1, &context->finalShader.tex);
 	context->finalShader.fbo = 0;
 	context->finalShader.tex = 0;
+
+	glDeleteFramebuffers(1, &context->hdShader.fbo);
+	glDeleteTextures(1, &context->hdShader.tex);
+	context->hdShader.fbo = 0;
+	context->hdShader.tex = 0;
+	context->hdShader.blend = true;
+	context->hdShader.filter = true;
 }
 
 static inline void _setTexDims(int width, int height) {
@@ -268,6 +278,7 @@ static void mGLES2ContextDeinit(struct VideoBackend* v) {
 	context->overlayShader.fbo = 0;
 	context->overlayShader.tex = 0;
 	mGLES2ShaderDeinit(&context->overlayShader);
+	mGLES2ShaderDeinit(&context->hdShader);
 	free(context->initialShader.uniforms);
 }
 
@@ -306,6 +317,8 @@ static void mGLES2ContextResized(struct VideoBackend* v, unsigned w, unsigned h,
 	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, drawW, drawH, 0, GL_RGB, GL_UNSIGNED_BYTE, 0);
 	glBindFramebuffer(GL_FRAMEBUFFER, context->finalShader.fbo);
 	glViewport((w - drawW) / 2, (h - drawH) / 2, drawW, drawH);
+	context->windowWidth = w;
+	context->windowHeight = h;
 }
 
 static void mGLES2ContextClear(struct VideoBackend* v) {
@@ -478,7 +491,7 @@ void mGLES2ContextDrawFrame(struct VideoBackend* v) {
 	}
 
 	int layer;
-	for (layer = 0; layer < VIDEO_LAYER_MAX; ++layer) {
+	for (layer = 0; layer < VIDEO_LAYER_FIRST_HD; ++layer) {
 		if (context->layerDims[layer].width < 1 || context->layerDims[layer].height < 1) {
 			continue;
 		}
@@ -513,6 +526,31 @@ void mGLES2ContextDrawFrame(struct VideoBackend* v) {
 		glViewport(0, 0, viewport[2], viewport[3]);
 		_drawShader(context, &context->interframeShader);
 	}
+	for (layer = VIDEO_LAYER_FIRST_HD; layer < VIDEO_LAYER_MAX; ++layer) {
+		const struct mRectangle* dims = &context->layerDims[layer];
+		if (dims->width < 1 || dims->height < 1) {
+			continue;
+		}
+		if (layer == VIDEO_LAYER_MOVIE) {
+			struct mRectangle fit;
+			VideoBackendFitImage(&context->imageSizes[layer], context->windowWidth, context->windowHeight, &fit);
+			glBindFramebuffer(GL_FRAMEBUFFER, 0);
+			glClearColor(0.f, 0.f, 0.f, 1.f);
+			glClear(GL_COLOR_BUFFER_BIT);
+			glBindTexture(GL_TEXTURE_2D, context->tex[layer]);
+			glViewport(fit.x, context->windowHeight - fit.y - fit.height, fit.width, fit.height);
+			_drawShader(context, &context->hdShader);
+			continue;
+		}
+		int left = (dims->x - context->x) * viewport[2] / (int) context->width;
+		int right = (dims->x - context->x + dims->width) * viewport[2] / (int) context->width;
+		int top = (dims->y - context->y) * viewport[3] / (int) context->height;
+		int bottom = (dims->y - context->y + dims->height) * viewport[3] / (int) context->height;
+		glBindTexture(GL_TEXTURE_2D, context->tex[layer]);
+		glViewport(viewport[0] + left, viewport[1] + viewport[3] - bottom, right - left, bottom - top);
+		_drawShader(context, &context->hdShader);
+	}
+	glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glUseProgram(0);
 #ifdef BUILD_GLES3

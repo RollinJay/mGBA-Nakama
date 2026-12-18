@@ -6,6 +6,8 @@
 #include "ConfigController.h"
 #include "InputController.h"
 #include "LogController.h"
+#include "MixController.h"
+#include "MixLayers.h"
 #include "NetplayAudio.h"
 #include "NetplayView.h"
 
@@ -90,7 +92,8 @@ static NetplayWindow* s_friends = nullptr;
 NetplayWindow::NetplayWindow(ConfigController* config, InputController* input, LogController* log, QWidget* parent)
 	: QWidget(parent, Qt::Window)
 	, m_config(config)
-	, m_input(input) {
+	, m_input(input)
+	, m_mixLayers(new MixLayers) {
 	m_logger.controller = log;
 	m_logger.filter = log ? log->filter() : nullptr;
 	m_logger.log = [](mLogger* logger, int category, enum mLogLevel level, const char* format, va_list args) {
@@ -246,6 +249,7 @@ QWidget* NetplayWindow::buildMatchPage() {
 	mainLayout->addWidget(top);
 	m_view = new NetplayView;
 	m_view->setFocusPolicy(Qt::StrongFocus);
+	m_view->setLayers(m_mixLayers.get());
 	mainLayout->addWidget(m_view, 1);
 	QWidget* bottom = new QWidget;
 	bottom->setObjectName("bar");
@@ -576,6 +580,13 @@ MatchSession* NetplayWindow::createSession(int inputDelay) {
 
 void NetplayWindow::startRunner(NetplayRunner::Options options) {
 	options.logger = &m_logger;
+	m_mixLayers->clear();
+	options.mixBackend = m_mixLayers->backend();
+	mLogger* logger = &m_logger;
+	options.openMix = [logger](mCore* core, uint32_t crc32) -> mMix* {
+		QString path = MixController::choice(core, crc32);
+		return path.isEmpty() ? nullptr : MixController::open(path, true, logger);
+	};
 	m_runner.reset(new NetplayRunner(options));
 	connect(m_runner.get(), &NetplayRunner::linked, this, [this](bool ok, const QString& error) {
 		if (m_session) {

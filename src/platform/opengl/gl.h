@@ -31,6 +31,8 @@ struct mGLContext {
 	GLuint layers[VIDEO_LAYER_MAX];
 	struct mRectangle layerDims[VIDEO_LAYER_MAX];
 	struct mSize imageSizes[VIDEO_LAYER_MAX];
+	int windowWidth;
+	int windowHeight;
 };
 
 void mGLContextCreate(struct mGLContext*);
