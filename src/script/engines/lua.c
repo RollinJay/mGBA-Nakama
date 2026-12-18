@@ -739,7 +739,8 @@ struct mScriptValue* _luaCoerce(struct mScriptEngineContextLua* luaContext, lua_
 		lua_pop(lua, 2);
 		value = lua_touserdata(lua, -1);
 		value = mScriptContextAccessWeakref(luaContext->d.context, value);
-		if (value->type->base == mSCRIPT_TYPE_WRAPPER) {
+		// An object that came out of another one only lasts until the next call
+		if (value && value->type->base == mSCRIPT_TYPE_WRAPPER) {
 			value = mScriptValueUnwrap(value);
 		}
 		if (value) {
